@@ -8,12 +8,16 @@ class Permission(StrEnum):
     MEMBERS_READ = "members:read"
     MEMBERS_MANAGE = "members:manage"
     OWNERSHIP_TRANSFER = "ownership:transfer"
+    SERVICE_ACCOUNTS_MANAGE = "service_accounts:manage"
+    API_KEYS_MANAGE = "api_keys:manage"
 
 
 _READ_PERMISSIONS = frozenset({Permission.WORKSPACE_READ, Permission.MEMBERS_READ})
 _ADMIN_PERMISSIONS = _READ_PERMISSIONS | {
     Permission.WORKSPACE_UPDATE,
     Permission.MEMBERS_MANAGE,
+    Permission.SERVICE_ACCOUNTS_MANAGE,
+    Permission.API_KEYS_MANAGE,
 }
 _ROLE_PERMISSIONS: Final[dict[str, frozenset[Permission]]] = {
     "owner": _ADMIN_PERMISSIONS | {Permission.OWNERSHIP_TRANSFER},

@@ -8,6 +8,11 @@ from psycopg.errors import UniqueViolation
 from sqlalchemy import Connection, Engine, Row, text
 from sqlalchemy.exc import IntegrityError
 
+from knowledge_engine.identity.principal import ServicePrincipal
+from knowledge_engine.service_accounts.models import (
+    InvalidServiceCredential,
+    ServiceScope,
+)
 from knowledge_engine.workspaces.authorization import (
     Permission,
     has_permission,
@@ -51,8 +56,12 @@ def _membership(row: Row[Any]) -> Membership:
 
 @contextmanager
 def workspace_transaction(
-    engine: Engine, actor_id: UUID, scope_id: UUID | None = None
+    engine: Engine, actor_id: UUID | ServicePrincipal, scope_id: UUID | None = None
 ) -> Iterator[Connection]:
+    if isinstance(actor_id, ServicePrincipal):
+        actor, service_account, service_key = "", str(actor_id.id), str(actor_id.key_id)
+    else:
+        actor, service_account, service_key = str(actor_id), "", ""
     with (
         engine.connect().execution_options(
             isolation_level="READ COMMITTED"
@@ -63,10 +72,17 @@ def workspace_transaction(
             text(
                 """
                 SELECT pg_catalog.set_config('ke.actor_id', :actor, true),
+                       pg_catalog.set_config('ke.service_account_id', :account, true),
+                       pg_catalog.set_config('ke.service_key_id', :key, true),
                        pg_catalog.set_config('ke.workspace_id', :scope, true)
                 """
             ),
-            {"actor": str(actor_id), "scope": str(scope_id) if scope_id else ""},
+            {
+                "actor": actor,
+                "account": service_account,
+                "key": service_key,
+                "scope": str(scope_id) if scope_id else "",
+            },
         )
         yield connection
 
@@ -173,6 +189,33 @@ def _require_organization(workspace: Workspace) -> None:
         raise WorkspaceConflict("Personal workspace membership is fixed")
 
 
+def require_workspace_action(
+    connection: Connection, scope_id: UUID, permission: Permission, *, write: bool
+) -> str:
+    if write:
+        return _start_mutation(connection, scope_id, permission)[1]
+    _get_workspace(connection, scope_id)
+    return _require_permission(_read_role(connection, scope_id), permission)
+
+
+def service_context_scopes(
+    connection: Connection, scope_id: UUID
+) -> tuple[ServiceScope, ...]:
+    scopes = connection.scalar(
+        text("SELECT knowledge_engine.service_context_scopes(:id)"), {"id": scope_id}
+    )
+    if scopes is None:
+        raise InvalidServiceCredential
+    return tuple(scopes)
+
+
+def _require_service_scope(
+    connection: Connection, scope_id: UUID, required_scope: Permission
+) -> None:
+    if required_scope.value not in service_context_scopes(connection, scope_id):
+        raise WorkspaceForbidden("Insufficient workspace permissions")
+
+
 class Workspaces:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -191,8 +234,11 @@ class Workspaces:
             return _workspace(row)
 
     def list_own(
-        self, actor_id: UUID, after: UUID | None, size: int
+        self, actor_id: UUID | ServicePrincipal, after: UUID | None, size: int
     ) -> list[Workspace]:
+        if isinstance(actor_id, ServicePrincipal):
+            workspace = self.get(actor_id, actor_id.workspace_id)
+            return [workspace] if after is None or workspace.id > after else []
         with workspace_transaction(self.engine, actor_id) as connection:
             rows = connection.execute(
                 text(
@@ -204,7 +250,19 @@ class Workspaces:
             )
             return [_workspace(row) for row in rows]
 
-    def get(self, actor_id: UUID, scope_id: UUID) -> Workspace:
+    def get(self, actor_id: UUID | ServicePrincipal, scope_id: UUID) -> Workspace:
+        if isinstance(actor_id, ServicePrincipal):
+            if scope_id != actor_id.workspace_id:
+                raise WorkspaceNotFound("Workspace not found")
+            with workspace_transaction(self.engine, actor_id, scope_id) as connection:
+                _require_service_scope(connection, scope_id, Permission.WORKSPACE_READ)
+                try:
+                    return _get_workspace(connection, scope_id)
+                except WorkspaceNotFound:
+                    _require_service_scope(
+                        connection, scope_id, Permission.WORKSPACE_READ
+                    )
+                    raise
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
             workspace = _get_workspace(connection, scope_id)
             _require_permission(
@@ -226,13 +284,22 @@ class Workspaces:
             )
 
     def list_members(
-        self, actor_id: UUID, scope_id: UUID, after: UUID | None, size: int
+        self,
+        actor_id: UUID | ServicePrincipal,
+        scope_id: UUID,
+        after: UUID | None,
+        size: int,
     ) -> list[Membership]:
+        if isinstance(actor_id, ServicePrincipal) and scope_id != actor_id.workspace_id:
+            raise WorkspaceNotFound("Workspace not found")
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
-            _get_workspace(connection, scope_id)
-            _require_permission(
-                _read_role(connection, scope_id), Permission.MEMBERS_READ
-            )
+            if isinstance(actor_id, ServicePrincipal):
+                _require_service_scope(connection, scope_id, Permission.MEMBERS_READ)
+            else:
+                _get_workspace(connection, scope_id)
+                _require_permission(
+                    _read_role(connection, scope_id), Permission.MEMBERS_READ
+                )
             rows = connection.execute(
                 text(
                     f"SELECT {_MEMBERSHIP_COLUMNS} "
@@ -244,7 +311,10 @@ class Workspaces:
                 ),
                 {"id": scope_id, "after": after, "size": size},
             )
-            return [_membership(row) for row in rows]
+            members = [_membership(row) for row in rows]
+            if not members and isinstance(actor_id, ServicePrincipal):
+                _require_service_scope(connection, scope_id, Permission.MEMBERS_READ)
+            return members
 
     def add_member(
         self, actor_id: UUID, scope_id: UUID, user_id: UUID, role: MemberRole

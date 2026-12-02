@@ -46,4 +46,5 @@ markers = [
     "integration: requires a PostgreSQL database",
     "identity_integration: writes only to a disposable identity test database",
     "workspace_integration: writes only to a disposable workspace test database",
+    "service_integration: writes only to a disposable service account test database",
 ]

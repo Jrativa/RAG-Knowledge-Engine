@@ -15,6 +15,8 @@ def test_workspace_permission_matrix_is_explicit_and_denies_unknowns() -> None:
             "workspace:update",
             "members:read",
             "members:manage",
+            "service_accounts:manage",
+            "api_keys:manage",
             "ownership:transfer",
         },
         "admin": {
@@ -22,6 +24,8 @@ def test_workspace_permission_matrix_is_explicit_and_denies_unknowns() -> None:
             "workspace:update",
             "members:read",
             "members:manage",
+            "service_accounts:manage",
+            "api_keys:manage",
         },
         "editor": {"workspace:read", "members:read"},
         "viewer": {"workspace:read", "members:read"},

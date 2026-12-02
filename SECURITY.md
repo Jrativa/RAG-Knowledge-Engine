@@ -18,6 +18,12 @@ API because database callers holding it can set the trusted request
 context. The [workspace isolation ADR](docs/adr/0003-workspace-isolation.md)
 describes the boundary and the [roadmap](ROADMAP.md) tracks later work.
 
+Phase 1.4 service keys use the Bearer header and are displayed only at
+issuance. Store bearer values in your application's secret store. Keep
+them out of query strings, logs, and issue reports. Use TLS for remote
+API access. See the [service credential ADR](docs/adr/0005-service-credentials.md)
+and [rotation walkthrough](docs/security/local-service-accounts.md).
+
 Create separate database passwords for bootstrapping, migrations, and
 runtime use. Keep `.env` out of version control. See the
 [database ADR](docs/adr/0001-backend-database-foundation.md) for the role

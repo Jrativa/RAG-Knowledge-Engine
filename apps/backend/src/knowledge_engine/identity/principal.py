@@ -15,3 +15,13 @@ class HumanPrincipal:
     id: UUID
     email: str | None
     display_name: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class ServicePrincipal:
+    id: UUID
+    workspace_id: UUID
+    key_id: UUID
+
+
+type Principal = HumanPrincipal | ServicePrincipal

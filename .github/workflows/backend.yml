@@ -40,6 +40,8 @@ jobs:
         run: make integration-identity
       - name: Exercise workspaces in a disposable database
         run: make integration-workspaces
+      - name: Exercise service credentials in a disposable database
+        run: make integration-service-accounts
       - name: Stop Compose stack
         if: always() && hashFiles('.env') != ''
         run: docker compose down --volumes

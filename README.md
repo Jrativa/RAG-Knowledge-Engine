@@ -24,6 +24,10 @@ Phase 1.3 defines explicit workspace permissions in the API and database.
 The [local RBAC walkthrough](docs/security/local-workspace-rbac.md) covers
 all four roles and shows the effect of changing membership.
 
+Phase 1.4 adds workspace-scoped service accounts and expiring API keys
+for machine clients. See the [API contract](docs/api/service-accounts.md)
+and [local verification walkthrough](docs/security/local-service-accounts.md).
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

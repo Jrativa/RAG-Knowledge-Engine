@@ -12,9 +12,10 @@ from knowledge_engine.core.database import create_database_engine, database_is_r
 from knowledge_engine.core.logging import configure_logging
 from knowledge_engine.identity.config import AuthSettings
 from knowledge_engine.identity.routes import (
-    create_human_authenticator,
     create_identity_router,
+    create_principal_authenticator,
 )
+from knowledge_engine.service_accounts.routes import create_service_account_router
 from knowledge_engine.workspaces.routes import create_workspace_router
 
 logger = logging.getLogger(__name__)
@@ -41,11 +42,12 @@ def create_app(
             engine.dispose()
 
     app = FastAPI(title="Knowledge Engine", lifespan=lifespan)
-    authenticate = create_human_authenticator(
+    authenticate = create_principal_authenticator(
         engine, auth_settings if auth_settings is not None else AuthSettings()
     )
-    app.include_router(create_identity_router(authenticate))
+    app.include_router(create_identity_router(engine, authenticate))
     app.include_router(create_workspace_router(engine, authenticate))
+    app.include_router(create_service_account_router(engine, authenticate))
 
     @app.get("/health/live", tags=["health"])
     def liveness() -> HealthStatus:

@@ -54,3 +54,7 @@ Compose project and dotenv file.
 Run `make integration-workspaces` for Phase 1.2 API, row-level security,
 constraint, and concurrency checks. The same disposable database harness
 starts at Phase 1.1 and upgrades through workspace migration 0003.
+
+Run `make integration-service-accounts` for Phase 1.4. The disposable
+database starts at migration 0004 and verifies the upgrade, machine
+authentication, account and key isolation, revocation, and concurrency.

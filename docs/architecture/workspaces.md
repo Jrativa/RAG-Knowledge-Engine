@@ -43,7 +43,8 @@ Existing members can read archived data, and mutations require active status.
 
 ## HTTP API
 
-All routes require a human bearer token. Request JSON uses lowercase role
+Workspace mutations require a human bearer token. A scoped service key can
+use the workspace and roster read routes. Request JSON uses lowercase role
 and type values. Workspace names must be nonblank and at most 120 characters.
 The backend strips surrounding whitespace.
 
@@ -72,6 +73,8 @@ membership timestamps with the local user UUID.
 | `members:read` | Read roster | Owner, Admin, Editor, Viewer |
 | `members:manage` | Add, update, or remove organization members | Owner, Admin, subject to target-role limits |
 | `ownership:transfer` | Transfer organization ownership | Owner |
+| `service_accounts:manage` | Manage workspace service accounts | Owner, Admin |
+| `api_keys:manage` | Issue, list, or revoke service account keys | Owner, Admin |
 
 Owner can manage Admin, Editor, and Viewer memberships. Admin can manage
 Editor and Viewer memberships. Add checks the proposed role, update
@@ -88,9 +91,9 @@ The roadmap reserves workspace deletion for Owner, knowledge-base creation
 and document management for Editor, and retrieval for Viewer. Those
 actions are planned for later phases. Future resource operations must
 verify that the resource belongs to the selected workspace and require a
-typed permission within the same transaction and RLS boundary. Future
-service principals will need a permission ceiling for each workspace
-covered by their credential.
+typed permission within the same transaction and RLS boundary. For the
+current service-account scopes and delegation rules, see the
+[service accounts API](../api/service-accounts.md).
 
 An invalid or missing bearer token returns `401` with a bearer challenge.
 A missing workspace or one outside the caller's memberships returns

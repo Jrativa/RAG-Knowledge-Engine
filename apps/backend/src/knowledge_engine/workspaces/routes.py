@@ -9,16 +9,18 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
-from knowledge_engine.identity.principal import HumanPrincipal
+from knowledge_engine.identity.principal import Principal, ServicePrincipal
 from knowledge_engine.identity.routes import (
     AUTH_RESPONSES,
     AuthError,
-    HumanAuthenticator,
+    PrincipalAuthenticator,
+    unauthorized,
 )
+from knowledge_engine.service_accounts.models import InvalidServiceCredential
 from knowledge_engine.workspaces.models import (
     MemberRole,
     Membership,
@@ -31,8 +33,22 @@ from knowledge_engine.workspaces.models import (
 from knowledge_engine.workspaces.repository import Workspaces
 
 logger = logging.getLogger(__name__)
+
+
+def validate_postgres_text(value: str) -> str:
+    if "\0" in value:
+        raise ValueError("Value must contain valid PostgreSQL text")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ValueError("Value must contain valid PostgreSQL text") from None
+    return value
+
+
 type WorkspaceName = Annotated[
-    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=120),
+    AfterValidator(validate_postgres_text),
 ]
 type PageSize = Annotated[int, Query(ge=1, le=100)]
 
@@ -41,17 +57,6 @@ class RenameWorkspace(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: WorkspaceName
-
-    @field_validator("name")
-    @classmethod
-    def validate_name_encoding(cls, value: str) -> str:
-        if "\0" in value:
-            raise ValueError("Name must contain valid PostgreSQL text")
-        try:
-            value.encode("utf-8")
-        except UnicodeEncodeError:
-            raise ValueError("Name must contain valid PostgreSQL text") from None
-        return value
 
 
 class CreateWorkspace(RenameWorkspace):
@@ -100,7 +105,11 @@ class WorkspaceRoute(APIRoute):
                             part.encode("utf-8", "replace").decode("utf-8")
                             if isinstance(part, str)
                             else part
-                            for part in problem["loc"]
+                            for part in (
+                                problem["loc"][:-1]
+                                if problem["type"] == "extra_forbidden"
+                                else problem["loc"]
+                            )
                         ],
                         "msg": problem["msg"],
                         "type": problem["type"],
@@ -116,11 +125,13 @@ class WorkspaceRoute(APIRoute):
         return handle
 
 
-def _workspace_call[**P, T](action: Callable[P, T]) -> Callable[P, T]:
+def workspace_call[**P, T](action: Callable[P, T]) -> Callable[P, T]:
     @wraps(action)
     def execute(*args: P.args, **kwargs: P.kwargs) -> T:
         try:
             return action(*args, **kwargs)
+        except InvalidServiceCredential:
+            raise unauthorized() from None
         except WorkspaceNotFound as error:
             raise HTTPException(
                 404, str(error), headers={"Cache-Control": "no-store"}
@@ -144,8 +155,16 @@ def _workspace_call[**P, T](action: Callable[P, T]) -> Callable[P, T]:
     return execute
 
 
+def human_actor_id(principal: Principal, workspace_id: UUID | None = None) -> UUID:
+    if isinstance(principal, ServicePrincipal):
+        if workspace_id is not None and principal.workspace_id != workspace_id:
+            raise WorkspaceNotFound("Workspace not found")
+        raise WorkspaceForbidden("Insufficient workspace permissions")
+    return principal.id
+
+
 def create_workspace_router(
-    engine: Engine, authenticate: HumanAuthenticator
+    engine: Engine, authenticate: PrincipalAuthenticator
 ) -> APIRouter:
     repository = Workspaces(engine)
     router = APIRouter(
@@ -157,12 +176,16 @@ def create_workspace_router(
             503: {"model": AuthError, "description": "Backend unavailable"},
         },
     )
+    forbidden = {
+        "model": AuthError,
+        "description": "Insufficient workspace permissions",
+    }
     scoped: dict[int | str, dict[str, object]] = {
-        404: {"model": AuthError, "description": "Workspace or member not found"}
+        403: forbidden,
+        404: {"model": AuthError, "description": "Workspace or member not found"},
     }
     mutation: dict[int | str, dict[str, object]] = {
         **scoped,
-        403: {"model": AuthError, "description": "Insufficient workspace permissions"},
         409: {"model": AuthError, "description": "Workspace conflict"},
     }
 
@@ -173,95 +196,109 @@ def create_workspace_router(
             403: {"model": AuthError, "description": "Workspace creation forbidden"}
         },
     )
-    @_workspace_call
+    @workspace_call
     def create_workspace(
         request: CreateWorkspace,
-        principal: Annotated[HumanPrincipal, Depends(authenticate)],
+        principal: Annotated[Principal, Depends(authenticate)],
     ) -> Workspace:
-        return repository.create(principal.id, request.name, request.type)
+        return repository.create(human_actor_id(principal), request.name, request.type)
 
-    @router.get("")
-    @_workspace_call
+    @router.get("", responses={403: forbidden})
+    @workspace_call
     def list_workspaces(
-        principal: Annotated[HumanPrincipal, Depends(authenticate)],
+        principal: Annotated[Principal, Depends(authenticate)],
         limit: PageSize = 50,
         after: UUID | None = None,
     ) -> WorkspacePage:
-        results = repository.list_own(principal.id, after, limit + 1)
+        actor = principal if isinstance(principal, ServicePrincipal) else principal.id
+        results = repository.list_own(actor, after, limit + 1)
         return WorkspacePage(
             results[:limit], results[limit - 1].id if len(results) > limit else None
         )
 
     @router.get("/{workspace_id}", responses=scoped)
-    @_workspace_call
+    @workspace_call
     def get_workspace(
-        workspace_id: UUID, principal: Annotated[HumanPrincipal, Depends(authenticate)]
+        workspace_id: UUID, principal: Annotated[Principal, Depends(authenticate)]
     ) -> Workspace:
-        return repository.get(principal.id, workspace_id)
+        actor = principal if isinstance(principal, ServicePrincipal) else principal.id
+        return repository.get(actor, workspace_id)
 
     @router.patch("/{workspace_id}", responses=mutation)
-    @_workspace_call
+    @workspace_call
     def rename_workspace(
         workspace_id: UUID,
         request: RenameWorkspace,
-        principal: Annotated[HumanPrincipal, Depends(authenticate)],
+        principal: Annotated[Principal, Depends(authenticate)],
     ) -> Workspace:
-        return repository.rename(principal.id, workspace_id, request.name)
+        return repository.rename(
+            human_actor_id(principal, workspace_id), workspace_id, request.name
+        )
 
     @router.get("/{workspace_id}/members", responses=scoped)
-    @_workspace_call
+    @workspace_call
     def list_members(
         workspace_id: UUID,
-        principal: Annotated[HumanPrincipal, Depends(authenticate)],
+        principal: Annotated[Principal, Depends(authenticate)],
         limit: PageSize = 50,
         after: UUID | None = None,
     ) -> MembershipPage:
-        results = repository.list_members(principal.id, workspace_id, after, limit + 1)
+        actor = principal if isinstance(principal, ServicePrincipal) else principal.id
+        results = repository.list_members(actor, workspace_id, after, limit + 1)
         return MembershipPage(
             results[:limit],
             results[limit - 1].user_id if len(results) > limit else None,
         )
 
     @router.post("/{workspace_id}/members", status_code=201, responses=mutation)
-    @_workspace_call
+    @workspace_call
     def add_member(
         workspace_id: UUID,
         request: AddMember,
-        principal: Annotated[HumanPrincipal, Depends(authenticate)],
+        principal: Annotated[Principal, Depends(authenticate)],
     ) -> Membership:
         return repository.add_member(
-            principal.id, workspace_id, request.user_id, request.role
+            human_actor_id(principal, workspace_id),
+            workspace_id,
+            request.user_id,
+            request.role,
         )
 
     @router.patch("/{workspace_id}/members/{user_id}", responses=mutation)
-    @_workspace_call
+    @workspace_call
     def change_member_role(
         workspace_id: UUID,
         user_id: UUID,
         request: ChangeMemberRole,
-        principal: Annotated[HumanPrincipal, Depends(authenticate)],
+        principal: Annotated[Principal, Depends(authenticate)],
     ) -> Membership:
-        return repository.change_role(principal.id, workspace_id, user_id, request.role)
+        return repository.change_role(
+            human_actor_id(principal, workspace_id), workspace_id, user_id, request.role
+        )
 
     @router.delete(
         "/{workspace_id}/members/{user_id}", status_code=204, responses=mutation
     )
-    @_workspace_call
+    @workspace_call
     def remove_member(
         workspace_id: UUID,
         user_id: UUID,
-        principal: Annotated[HumanPrincipal, Depends(authenticate)],
+        principal: Annotated[Principal, Depends(authenticate)],
     ) -> Response:
-        repository.remove_member(principal.id, workspace_id, user_id)
+        repository.remove_member(
+            human_actor_id(principal, workspace_id), workspace_id, user_id
+        )
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
     @router.post("/{workspace_id}/transfer-ownership", responses=mutation)
-    @_workspace_call
+    @workspace_call
     def transfer_ownership(
         workspace_id: UUID,
         request: TransferOwnership,
-        principal: Annotated[HumanPrincipal, Depends(authenticate)],
+        principal: Annotated[Principal, Depends(authenticate)],
     ) -> Workspace:
-        return repository.transfer(principal.id, workspace_id, request.user_id)
+        return repository.transfer(
+            human_actor_id(principal, workspace_id), workspace_id, request.user_id
+        )
 
     return router
