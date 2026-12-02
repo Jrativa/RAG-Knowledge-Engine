@@ -37,5 +37,5 @@ published_address="$("${compose[@]}" port db 5432)"
     KE_DB_NAME="$KE_IDENTITY_TEST_DATABASE" KE_DB_USER=ke_runtime \
     KE_DB_PASSWORD="$KE_RUNTIME_PASSWORD" \
     KE_TEST_MIGRATION_PASSWORD="$KE_MIGRATION_PASSWORD" \
-    uv run --locked --no-env-file pytest -m identity_integration
+    uv run --locked --no-env-file pytest -m "${1:-identity_integration}"
 )

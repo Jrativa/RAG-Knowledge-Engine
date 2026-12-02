@@ -50,3 +50,7 @@ requires Docker Compose and OpenSSL. It starts a disposable PostgreSQL volume
 with generated credentials and a random loopback port, verifies the upgrade
 from Phase 0, and removes the test volume on exit. The target uses its own
 Compose project and dotenv file.
+
+Run `make integration-workspaces` for Phase 1.2 API, row-level security,
+constraint, and concurrency checks. The same disposable database harness
+starts at Phase 1.1 and upgrades through workspace migration 0003.

@@ -1,18 +1,13 @@
-import os
-import re
-from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
 import pytest
-from alembic import command
-from alembic.config import Config
+from conftest import DisposableDatabase
 from psycopg.errors import InsufficientPrivilege, UniqueViolation
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 
-from knowledge_engine.core.config import DatabaseSettings
-from knowledge_engine.core.database import create_database_engine, database_is_ready
+from knowledge_engine.core.database import database_is_ready
 from knowledge_engine.identity.principal import HumanPrincipal, VerifiedHuman
 from knowledge_engine.identity.repository import resolve_human
 
@@ -21,52 +16,17 @@ ISSUER = "https://identity.example.test"
 
 
 @pytest.fixture(scope="module")
-def database_engines() -> Iterator[tuple[Engine, Engine]]:
-    settings = DatabaseSettings()
-    expected = os.environ.get("KE_IDENTITY_TEST_DATABASE", "")
-    if (
-        not re.fullmatch(r"ke_identity_test_[a-z0-9]+", expected)
-        or settings.name != expected
-        or settings.host != "127.0.0.1"
-        or settings.user != "ke_runtime"
-    ):
-        pytest.fail("Use make integration-identity to provision an isolated database")
-
-    runtime = create_database_engine(settings)
-    with pytest.MonkeyPatch.context() as migration_env:
-        migration_env.setenv("KE_DB_USER", "ke_migrate")
-        migration_env.setenv("KE_DB_PASSWORD", os.environ["KE_TEST_MIGRATION_PASSWORD"])
-        owner = create_database_engine(DatabaseSettings())
-        try:
-            with owner.connect() as connection:
-                assert connection.scalar(text("SELECT current_database()")) == expected
-                assert (
-                    connection.scalar(
-                        text("SELECT to_regclass('ke_migrations.alembic_version')")
-                    )
-                    is None
-                )
-
-            alembic = Config("alembic.ini")
-            command.upgrade(alembic, "0001")
-            assert database_is_ready(runtime)
-            with owner.connect() as connection:
-                assert (
-                    connection.scalar(
-                        text("SELECT to_regclass('knowledge_engine.users')")
-                    )
-                    is None
-                )
-            command.upgrade(alembic, "head")
-        except BaseException:
-            runtime.dispose()
-            owner.dispose()
-            raise
-    try:
-        yield runtime, owner
-    finally:
-        runtime.dispose()
-        owner.dispose()
+def database_engines(disposable_database: DisposableDatabase) -> tuple[Engine, Engine]:
+    runtime, owner = disposable_database.runtime, disposable_database.owner
+    disposable_database.upgrade("0001")
+    assert database_is_ready(runtime)
+    with owner.connect() as connection:
+        assert (
+            connection.scalar(text("SELECT to_regclass('knowledge_engine.users')"))
+            is None
+        )
+    disposable_database.upgrade("head")
+    return runtime, owner
 
 
 def test_exact_identity_enrollment_suspension_and_profile(

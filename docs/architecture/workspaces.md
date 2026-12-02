@@ -1,0 +1,88 @@
+# Workspaces and membership
+
+The human JWT dependency authenticates each request. The backend uses the
+resolved local UUID as the actor and checks the actor's current membership in
+the selected workspace. A workspace UUID selects a scope. Access requires an
+active human and a membership in that workspace.
+
+```mermaid
+erDiagram
+    USERS ||--o{ WORKSPACES : owns
+    USERS ||--o{ WORKSPACE_MEMBERSHIPS : belongs
+    WORKSPACES ||--|{ WORKSPACE_MEMBERSHIPS : contains
+    USERS {
+        uuid id PK
+        text issuer
+        text subject
+        text status
+    }
+    WORKSPACES {
+        uuid id PK
+        text name
+        text type
+        text status
+        uuid owner_user_id FK
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    WORKSPACE_MEMBERSHIPS {
+        uuid workspace_id PK,FK
+        uuid user_id PK,FK
+        text workspace_type FK
+        text role
+        timestamptz created_at
+        timestamptz updated_at
+    }
+```
+
+A personal workspace has one permanent owner. An organization has one owner
+and may have Admin, Editor, or Viewer members. Transferring ownership
+promotes an active existing member and moves the former owner to Admin in
+one transaction. The database reserves archived status for future use.
+Existing members can read archived data, and mutations require active status.
+
+## HTTP API
+
+All routes require a human bearer token. Request JSON uses lowercase role
+and type values. Workspace names must be nonblank and at most 120 characters.
+The backend strips surrounding whitespace.
+
+| Method and path | Request | Success |
+| --- | --- | --- |
+| `POST /v1/workspaces` | `name`, `type` (`personal` or `organization`) | `201` workspace |
+| `GET /v1/workspaces` | Optional `limit`, `after` | `200` caller's workspace page |
+| `GET /v1/workspaces/{workspace_id}` | | `200` workspace |
+| `PATCH /v1/workspaces/{workspace_id}` | `name` | `200` workspace |
+| `GET /v1/workspaces/{workspace_id}/members` | Optional `limit`, `after` | `200` member page |
+| `POST /v1/workspaces/{workspace_id}/members` | Existing active local `user_id`, `role` | `201` member |
+| `PATCH /v1/workspaces/{workspace_id}/members/{user_id}` | `role` | `200` member |
+| `DELETE /v1/workspaces/{workspace_id}/members/{user_id}` | | `204` |
+| `POST /v1/workspaces/{workspace_id}/transfer-ownership` | Existing active member `user_id` | `200` workspace |
+
+Both lists return `items` and `next_cursor`. The default limit is 50 and the
+maximum is 100. Pass `next_cursor` as `after` to continue. A null cursor means
+the end of the list. Workspace pages sort by workspace UUID, and roster
+pages sort by member user UUID. Roster responses include role and
+membership timestamps with the local user UUID.
+
+| Action | Allowed roles |
+| --- | --- |
+| Read workspace and roster | Owner, Admin, Editor, Viewer |
+| Rename | Owner, Admin |
+| Manage organization membership | Owner may manage any non-owner. Admin may manage existing or proposed Editor and Viewer roles |
+| Transfer organization ownership | Owner |
+
+An invalid or missing bearer token returns `401` with a bearer challenge.
+A missing workspace or one outside the caller's memberships returns
+`404`. A visible workspace with insufficient permission returns `403`.
+Duplicate membership, personal membership changes, and ineligible ownership
+transfer return `409`. Invalid fields and unsupported roles return `422`.
+The response omits the underlying database error if a backend is unavailable.
+
+Suspension immediately blocks future authentication, preserves the ownership
+slot, and leaves recorded memberships available to authorized callers.
+Authorized owners and admins may remove a suspended non-owner within their
+role limits. Reactivation cannot restore a removed membership.
+An operator can recover an active organization with a suspended owner
+without reactivating that owner. See the
+[local verification and recovery commands](../security/local-workspaces.md).

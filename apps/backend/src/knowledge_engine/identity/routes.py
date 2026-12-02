@@ -1,4 +1,5 @@
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Annotated
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from knowledge_engine.identity.config import AuthSettings
+from knowledge_engine.identity.principal import HumanPrincipal
 from knowledge_engine.identity.repository import resolve_human
 from knowledge_engine.identity.tokens import (
     AccessTokenVerifier,
@@ -40,7 +42,23 @@ def _unauthorized() -> HTTPException:
     )
 
 
-def create_identity_router(engine: Engine, settings: AuthSettings) -> APIRouter:
+type HumanAuthenticator = Callable[
+    [Response, HTTPAuthorizationCredentials | None], Awaitable[HumanPrincipal]
+]
+
+AUTH_RESPONSES: dict[int | str, dict[str, object]] = {
+    401: {
+        "model": AuthError,
+        "description": "Human authentication required",
+        "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
+    },
+    503: {"model": AuthError, "description": "Authentication unavailable"},
+}
+
+
+def create_human_authenticator(
+    engine: Engine, settings: AuthSettings
+) -> HumanAuthenticator:
     verifier = None
     if settings.issuer and settings.audience and settings.jwks_url:
         verifier = AccessTokenVerifier(
@@ -49,23 +67,10 @@ def create_identity_router(engine: Engine, settings: AuthSettings) -> APIRouter:
             JwksCache(settings.jwks_url, settings.jwks_ca_file),
         )
 
-    router = APIRouter(prefix="/v1", tags=["identity"])
-
-    @router.get(
-        "/me",
-        responses={
-            401: {
-                "model": AuthError,
-                "description": "Human authentication required",
-                "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
-            },
-            503: {"model": AuthError, "description": "Authentication unavailable"},
-        },
-    )
-    async def me(
+    async def authenticate(
         response: Response,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
-    ) -> HumanProfile:
+    ) -> HumanPrincipal:
         if credentials is None or verifier is None:
             raise _unauthorized()
 
@@ -87,6 +92,16 @@ def create_identity_router(engine: Engine, settings: AuthSettings) -> APIRouter:
         if principal is None:
             raise _unauthorized()
         response.headers["Cache-Control"] = "no-store"
+        return principal
+
+    return authenticate
+
+
+def create_identity_router(authenticate: HumanAuthenticator) -> APIRouter:
+    router = APIRouter(prefix="/v1", tags=["identity"])
+
+    @router.get("/me", responses=AUTH_RESPONSES)
+    def me(principal: Annotated[HumanPrincipal, Depends(authenticate)]) -> HumanProfile:
         return HumanProfile(
             id=principal.id, email=principal.email, display_name=principal.display_name
         )

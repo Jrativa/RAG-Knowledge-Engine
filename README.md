@@ -15,6 +15,11 @@ accepts a configured issuer and dedicated audience and starts with enrollment
 closed. See the [issuer configuration](docs/architecture/human-identity.md)
 and [local verification walkthrough](docs/security/local-human-identity.md).
 
+Phase 1.2 adds personal and organization workspaces, human membership
+roles, and organization ownership transfer. See the
+[workspace API and roles](docs/architecture/workspaces.md) and the
+[local isolation walkthrough](docs/security/local-workspaces.md).
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

@@ -11,8 +11,12 @@ without authentication. Keep the development services bound to loopback.
 Phase 1.1 protects `GET /v1/me` with verified human access tokens and
 requires explicit enrollment by default. See the
 [issuer configuration](docs/architecture/human-identity.md) for the trust
-contract. The [roadmap](ROADMAP.md) tracks workspace authorization and
-tenant isolation.
+contract. Phase 1.2 requires active human membership and workspace RBAC for
+scoped routes. PostgreSQL forces row-level security on workspace and
+membership tables. Keep the runtime database credential private to the
+API because database callers holding it can set the trusted request
+context. The [workspace isolation ADR](docs/adr/0003-workspace-isolation.md)
+describes the boundary and the [roadmap](ROADMAP.md) tracks later work.
 
 Create separate database passwords for bootstrapping, migrations, and
 runtime use. Keep `.env` out of version control. See the

@@ -20,5 +20,6 @@ remain optional.
 | 9 | Advanced Extensions | Multimodal retrieval, document vision, connectors, MCP, knowledge-base permissions, Agentic RAG, GraphRAG, cloud examples, Terraform, and scaling |
 
 Phase 1.1 delivers human JWT authentication, the local user record, and
-`GET /v1/me`. Subsequent Phase 1 increments cover workspace membership,
-RBAC, service accounts, provisioning, and tenant isolation.
+`GET /v1/me`. Phase 1.2 adds workspaces, membership roles, ownership transfer,
+and cross-workspace RLS. Subsequent Phase 1 increments cover service accounts,
+scoped credentials, and provisioning.
