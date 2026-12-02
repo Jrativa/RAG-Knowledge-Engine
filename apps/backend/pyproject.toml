@@ -6,16 +6,17 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic==1.20.1",
     "fastapi==0.165.0",
+    "httpx==0.29.0",
     "psycopg[binary]==3.3.9",
     "pydantic==2.14.4",
     "pydantic-settings==2.16.3",
+    "pyjwt[crypto]==2.15.1",
     "sqlalchemy==2.0.58",
     "uvicorn==0.55.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx==0.29.0",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "ruff==0.17.6",
@@ -41,4 +42,7 @@ strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: requires a bootstrapped PostgreSQL database"]
+markers = [
+    "integration: requires a PostgreSQL database",
+    "identity_integration: writes only to a disposable identity test database",
+]

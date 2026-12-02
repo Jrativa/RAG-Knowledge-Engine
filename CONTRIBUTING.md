@@ -44,3 +44,9 @@ When running the API or Alembic outside Compose, supply `KE_DB_HOST`,
 The API defaults to the `ke_runtime` role. Use `KE_DB_USER=ke_migrate` and the
 migration password when running `uv run --locked alembic upgrade head` from
 `apps/backend`.
+
+Run `make integration-identity` for the write-bearing Phase 1.1 tests. It
+requires Docker Compose and OpenSSL. It starts a disposable PostgreSQL volume
+with generated credentials and a random loopback port, verifies the upgrade
+from Phase 0, and removes the test volume on exit. The target uses its own
+Compose project and dotenv file.

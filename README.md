@@ -10,6 +10,11 @@ separate database roles, and operational checks. See [ROADMAP.md](ROADMAP.md)
 for the plans for identity, knowledge bases, ingestion, retrieval, and other
 product features.
 
+Phase 1.1 adds human access-token authentication and `GET /v1/me`. It
+accepts a configured issuer and dedicated audience and starts with enrollment
+closed. See the [issuer configuration](docs/architecture/human-identity.md)
+and [local verification walkthrough](docs/security/local-human-identity.md).
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

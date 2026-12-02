@@ -10,6 +10,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from knowledge_engine.core.config import DatabaseSettings, Settings
 from knowledge_engine.core.database import create_database_engine, database_is_ready
 from knowledge_engine.core.logging import configure_logging
+from knowledge_engine.identity.config import AuthSettings
+from knowledge_engine.identity.routes import create_identity_router
 
 logger = logging.getLogger(__name__)
 
@@ -20,6 +22,7 @@ class HealthStatus(BaseModel):
 
 def create_app(
     database_settings: DatabaseSettings | None = None,
+    auth_settings: AuthSettings | None = None,
 ) -> FastAPI:
     configure_logging(Settings().log_level)
     engine = create_database_engine(
@@ -34,6 +37,11 @@ def create_app(
             engine.dispose()
 
     app = FastAPI(title="Knowledge Engine", lifespan=lifespan)
+    app.include_router(
+        create_identity_router(
+            engine, auth_settings if auth_settings is not None else AuthSettings()
+        )
+    )
 
     @app.get("/health/live", tags=["health"])
     def liveness() -> HealthStatus:

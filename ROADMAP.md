@@ -18,3 +18,7 @@ remain optional.
 | 7 | Administrative Frontend | Optional Next.js dashboard for workspaces, members, knowledge bases, documents, configurations, credentials, retrieval comparisons, and evaluations |
 | 8 | Open-Source Release | Production images, secure deployment guide, quickstart, SaaS examples, Python client, versioned OpenAPI contract, and v0.1.0 |
 | 9 | Advanced Extensions | Multimodal retrieval, document vision, connectors, MCP, knowledge-base permissions, Agentic RAG, GraphRAG, cloud examples, Terraform, and scaling |
+
+Phase 1.1 delivers human JWT authentication, the local user record, and
+`GET /v1/me`. Subsequent Phase 1 increments cover workspace membership,
+RBAC, service accounts, provisioning, and tenant isolation.

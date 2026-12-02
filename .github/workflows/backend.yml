@@ -36,6 +36,8 @@ jobs:
             http://127.0.0.1:8000/health/live
           curl --fail --silent --show-error --retry 5 --retry-connrefused \
             http://127.0.0.1:8000/health/ready
+      - name: Exercise identity in a disposable database
+        run: make integration-identity
       - name: Stop Compose stack
         if: always() && hashFiles('.env') != ''
         run: docker compose down --volumes

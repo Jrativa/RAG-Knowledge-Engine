@@ -1,0 +1,6 @@
+services:
+  db:
+    environment:
+      POSTGRES_DB: ${KE_IDENTITY_TEST_DATABASE:?}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U ke_bootstrap -d \"$$POSTGRES_DB\""]

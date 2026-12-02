@@ -30,6 +30,8 @@ def configure_logging(level: str) -> None:
             },
             "root": {"handlers": ["stderr"], "level": level},
             "loggers": {
+                "httpx": {"handlers": [], "propagate": False},
+                "httpcore": {"handlers": [], "propagate": False},
                 "uvicorn": {"handlers": [], "level": level, "propagate": True},
                 "uvicorn.error": {"handlers": [], "level": level, "propagate": True},
                 "uvicorn.access": {"handlers": [], "propagate": False},
