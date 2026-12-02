@@ -1,0 +1,56 @@
+# Knowledge Engine
+
+Knowledge Engine is an open-source, self-hosted, API-first platform for building
+multi-tenant knowledge and retrieval-augmented generation applications. It is
+designed for direct integration with SaaS applications and AI agents through a
+REST API and for use with an optional administrative dashboard.
+
+Phase 0 provides the FastAPI backend, PostgreSQL with pgvector, migrations,
+separate database roles, and operational checks. See [ROADMAP.md](ROADMAP.md)
+for the plans for identity, knowledge bases, ingestion, retrieval, and other
+product features.
+
+## Run locally with Docker Compose
+
+Install Docker with Compose v2. From a fresh checkout, copy the environment
+template and set three different passwords. Use generated values such as
+`openssl rand -hex 32` for each one.
+
+```sh
+cp .env.example .env
+docker compose up --build --wait
+curl --fail http://127.0.0.1:8000/health/live
+curl --fail http://127.0.0.1:8000/health/ready
+```
+
+The application binds to loopback on port `8000` and PostgreSQL on port
+`55432` by default. Change `KE_API_HOST_PORT` or `KE_DB_HOST_PORT` in `.env`
+if there is a local port conflict. OpenAPI is available at
+`http://127.0.0.1:8000/openapi.json` and interactive documentation at
+`http://127.0.0.1:8000/docs`. Both health endpoints return
+`{"status":"ok"}` on success. Liveness checks the API process. Readiness
+requires a runtime database connection, pgvector, and access to the
+application schema. It returns HTTP `503` with `{"status":"unavailable"}`
+while those prerequisites are unavailable.
+
+`docker compose down` stops the stack and keeps the database volume. The next
+startup reuses that volume and applies any pending Alembic migrations. The
+PostgreSQL bootstrap script runs on first initialization. For an existing
+volume, update role passwords in PostgreSQL before updating the corresponding
+values in `.env`. Removing the volume deletes its data.
+
+| Environment variable | Purpose |
+| --- | --- |
+| `KE_BOOTSTRAP_PASSWORD` | PostgreSQL bootstrap administrator password |
+| `KE_MIGRATION_PASSWORD` | Migration login password |
+| `KE_RUNTIME_PASSWORD` | API login password |
+| `KE_API_HOST_PORT` | Optional local API port |
+| `KE_DB_HOST_PORT` | Optional local PostgreSQL port |
+| `KE_LOG_LEVEL` | API log level, defaults to `INFO` |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for source checks and integration tests
+and the [database ADR](docs/adr/0001-backend-database-foundation.md) for role and
+migration details.
+
+With the stack running, `make integration` runs the PostgreSQL integration
+suite using the root `.env`.

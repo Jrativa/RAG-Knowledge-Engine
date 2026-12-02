@@ -1,0 +1,58 @@
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Literal
+
+from fastapi import FastAPI, Response, status
+from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
+
+from knowledge_engine.core.config import DatabaseSettings, Settings
+from knowledge_engine.core.database import create_database_engine, database_is_ready
+from knowledge_engine.core.logging import configure_logging
+
+logger = logging.getLogger(__name__)
+
+
+class HealthStatus(BaseModel):
+    status: Literal["ok", "unavailable"]
+
+
+def create_app(
+    database_settings: DatabaseSettings | None = None,
+) -> FastAPI:
+    configure_logging(Settings().log_level)
+    engine = create_database_engine(
+        database_settings if database_settings is not None else DatabaseSettings()
+    )
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        try:
+            yield
+        finally:
+            engine.dispose()
+
+    app = FastAPI(title="Knowledge Engine", lifespan=lifespan)
+
+    @app.get("/health/live", tags=["health"])
+    def liveness() -> HealthStatus:
+        return HealthStatus(status="ok")
+
+    @app.get(
+        "/health/ready",
+        tags=["health"],
+        responses={503: {"model": HealthStatus, "description": "Database unavailable"}},
+    )
+    def readiness(response: Response) -> HealthStatus:
+        try:
+            if database_is_ready(engine):
+                return HealthStatus(status="ok")
+            logger.warning("Database readiness prerequisites are missing")
+        except SQLAlchemyError:
+            logger.warning("Database readiness check failed")
+
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        return HealthStatus(status="unavailable")
+
+    return app

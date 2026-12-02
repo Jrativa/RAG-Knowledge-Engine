@@ -1,0 +1,46 @@
+# Contributing
+
+Read [AGENTS.md](AGENTS.md) and the [roadmap](ROADMAP.md) before changing the
+project. Keep each change scoped to the active roadmap phase. Add tests for
+new behavior and record significant decisions in `docs/adr/`.
+
+## Backend checks
+
+Install uv 0.11.16 and Make. uv uses the Python version in
+`apps/backend/.python-version` and installs dependencies from the backend
+lockfile.
+
+```sh
+make check
+```
+
+This installs the locked environment and runs Ruff lint and format checks,
+mypy, and the unit suite. From `apps/backend`, use `uv run --locked ruff format .`
+to format Python files.
+
+Run integration tests against a local development database started by the
+[Compose quickstart](README.md#run-locally-with-docker-compose).
+
+```sh
+make integration
+```
+
+The command reads the root `.env` if present. It uses `KE_RUNTIME_PASSWORD`
+and `KE_MIGRATION_PASSWORD` from the Compose configuration and connects to
+`127.0.0.1` on `KE_DB_HOST_PORT` (default `55432`). Compose applies Alembic
+migrations during startup. The suite verifies the migration head, pgvector,
+schema ownership, role restrictions, and API readiness using a development
+database. Permission probes run in transactions that roll back.
+
+For a separately configured development database, set `KE_DB_HOST`,
+`KE_DB_PORT`, `KE_DB_NAME`, `KE_DB_USER`, `KE_DB_PASSWORD`, and
+`KE_TEST_MIGRATION_PASSWORD` as needed. Shell environment values take
+precedence over values of the same name in `.env`. Explicit
+`KE_DB_PORT`, `KE_DB_PASSWORD`, and `KE_TEST_MIGRATION_PASSWORD` take
+precedence over their Compose counterparts.
+
+When running the API or Alembic outside Compose, supply `KE_DB_HOST`,
+`KE_DB_PORT`, `KE_DB_NAME`, `KE_DB_USER`, and `KE_DB_PASSWORD` as needed.
+The API defaults to the `ke_runtime` role. Use `KE_DB_USER=ke_migrate` and the
+migration password when running `uv run --locked alembic upgrade head` from
+`apps/backend`.

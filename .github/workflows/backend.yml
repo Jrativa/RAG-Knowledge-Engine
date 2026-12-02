@@ -1,0 +1,41 @@
+name: Backend
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.11.16"
+          cache-dependency-glob: apps/backend/uv.lock
+      - name: Check backend
+        run: make check
+      - name: Build and start Compose stack
+        run: |
+          for name in KE_BOOTSTRAP_PASSWORD KE_MIGRATION_PASSWORD KE_RUNTIME_PASSWORD; do
+            value="$(openssl rand -hex 32)"
+            printf '::add-mask::%s\n' "$value"
+            printf '%s=%s\n' "$name" "$value" >> .env
+          done
+          docker compose up --build --wait
+      - name: Exercise PostgreSQL and health endpoints
+        run: |
+          make integration
+          curl --fail --silent --show-error --retry 5 --retry-connrefused \
+            http://127.0.0.1:8000/health/live
+          curl --fail --silent --show-error --retry 5 --retry-connrefused \
+            http://127.0.0.1:8000/health/ready
+      - name: Stop Compose stack
+        if: always() && hashFiles('.env') != ''
+        run: docker compose down --volumes

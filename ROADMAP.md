@@ -1,0 +1,20 @@
+# Roadmap
+
+Knowledge Engine is a self-hosted knowledge platform for standalone operation,
+headless REST integration, and AI agent integration. The backend is an
+independently deployable modular monolith. Background processes will share the
+backend domain and application code. AI providers and future integrations
+remain optional.
+
+| Phase | Milestone | Scope |
+| --- | --- | --- |
+| 0 | Project Foundation | Monorepo, FastAPI, locked Python dependencies, PostgreSQL with pgvector, SQLAlchemy, Alembic, database privilege separation, health checks, logging, Compose, tests, code quality, CI, and documentation |
+| 1 | Identity and Multi-tenancy | External identities, users, workspaces, memberships, workspace RBAC, JWT, service accounts, scoped credentials, provisioning, RLS, and cross-tenant security tests |
+| 2 | Knowledge Base Management | Knowledge base CRUD, workspace authorization, separate indexing and retrieval configuration, and versioned indexing profiles |
+| 3 | Document Ingestion | S3-compatible object storage, PDF and TXT upload and parsing, normalization, chunking, embeddings, Redis and Celery, job status, retries, idempotency, deletion, and reindexing |
+| 4 | Basic RAG | Dense pgvector retrieval, metadata filters, tenant isolation, separate retrieval and generation endpoints, citations, abstention, and end-to-end tests |
+| 5 | Advanced Retrieval | PostgreSQL Full-Text Search, hybrid retrieval, reciprocal rank fusion, reranking, query rewriting, and configurable strategies and providers |
+| 6 | Evaluation Engine | Versioned datasets and configurations, separate retrieval and generation metrics, latency and cost, reproducible benchmarks, and report export |
+| 7 | Administrative Frontend | Optional Next.js dashboard for workspaces, members, knowledge bases, documents, configurations, credentials, retrieval comparisons, and evaluations |
+| 8 | Open-Source Release | Production images, secure deployment guide, quickstart, SaaS examples, Python client, versioned OpenAPI contract, and v0.1.0 |
+| 9 | Advanced Extensions | Multimodal retrieval, document vision, connectors, MCP, knowledge-base permissions, Agentic RAG, GraphRAG, cloud examples, Terraform, and scaling |

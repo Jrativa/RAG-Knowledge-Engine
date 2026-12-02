@@ -1,0 +1,60 @@
+name: knowledge-engine
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
+    environment:
+      POSTGRES_DB: knowledge_engine
+      POSTGRES_USER: ke_bootstrap
+      POSTGRES_PASSWORD: ${KE_BOOTSTRAP_PASSWORD:?Set KE_BOOTSTRAP_PASSWORD}
+      KE_MIGRATION_PASSWORD: ${KE_MIGRATION_PASSWORD:?Set KE_MIGRATION_PASSWORD}
+      KE_RUNTIME_PASSWORD: ${KE_RUNTIME_PASSWORD:?Set KE_RUNTIME_PASSWORD}
+    ports:
+      - "127.0.0.1:${KE_DB_HOST_PORT:-55432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/10-bootstrap.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ke_bootstrap", "-d", "knowledge_engine"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: ./apps/backend
+    image: knowledge-engine-backend:local
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      KE_DB_HOST: db
+      KE_DB_USER: ke_migrate
+      KE_DB_PASSWORD: ${KE_MIGRATION_PASSWORD:?Set KE_MIGRATION_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: ./apps/backend
+    image: knowledge-engine-backend:local
+    environment:
+      KE_DB_HOST: db
+      KE_DB_PASSWORD: ${KE_RUNTIME_PASSWORD:?Set KE_RUNTIME_PASSWORD}
+      KE_LOG_LEVEL: ${KE_LOG_LEVEL:-INFO}
+    ports:
+      - "127.0.0.1:${KE_API_HOST_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          from urllib.request import urlopen;
+          urlopen('http://127.0.0.1:8000/health/ready', timeout=6).close()
+      interval: 2s
+      timeout: 7s
+      retries: 15
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  postgres-data:
