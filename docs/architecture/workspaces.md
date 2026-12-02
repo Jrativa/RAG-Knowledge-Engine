@@ -65,12 +65,32 @@ the end of the list. Workspace pages sort by workspace UUID, and roster
 pages sort by member user UUID. Roster responses include role and
 membership timestamps with the local user UUID.
 
-| Action | Allowed roles |
-| --- | --- |
-| Read workspace and roster | Owner, Admin, Editor, Viewer |
-| Rename | Owner, Admin |
-| Manage organization membership | Owner may manage any non-owner. Admin may manage existing or proposed Editor and Viewer roles |
-| Transfer organization ownership | Owner |
+| Permission | Action | Allowed roles |
+| --- | --- | --- |
+| `workspace:read` | Read workspace or include it in the caller's workspace list | Owner, Admin, Editor, Viewer |
+| `workspace:update` | Rename workspace | Owner, Admin |
+| `members:read` | Read roster | Owner, Admin, Editor, Viewer |
+| `members:manage` | Add, update, or remove organization members | Owner, Admin, subject to target-role limits |
+| `ownership:transfer` | Transfer organization ownership | Owner |
+
+Owner can manage Admin, Editor, and Viewer memberships. Admin can manage
+Editor and Viewer memberships. Add checks the proposed role, update
+checks the current and proposed roles, and removal checks the current
+role. A forbidden proposed role returns 403 for any target UUID.
+Workspace creation requires an active human and has no workspace role
+requirement because the workspace does not yet exist.
+
+The rules apply to the current membership in each workspace. See the
+[workspace permission ADR](../adr/0004-workspace-permissions.md) and
+[four-role verification](../security/local-workspace-rbac.md).
+
+The roadmap reserves workspace deletion for Owner, knowledge-base creation
+and document management for Editor, and retrieval for Viewer. Those
+actions are planned for later phases. Future resource operations must
+verify that the resource belongs to the selected workspace and require a
+typed permission within the same transaction and RLS boundary. Future
+service principals will need a permission ceiling for each workspace
+covered by their credential.
 
 An invalid or missing bearer token returns `401` with a bearer challenge.
 A missing workspace or one outside the caller's memberships returns

@@ -1,0 +1,47 @@
+from enum import StrEnum
+from typing import Final
+
+
+class Permission(StrEnum):
+    WORKSPACE_READ = "workspace:read"
+    WORKSPACE_UPDATE = "workspace:update"
+    MEMBERS_READ = "members:read"
+    MEMBERS_MANAGE = "members:manage"
+    OWNERSHIP_TRANSFER = "ownership:transfer"
+
+
+_READ_PERMISSIONS = frozenset({Permission.WORKSPACE_READ, Permission.MEMBERS_READ})
+_ADMIN_PERMISSIONS = _READ_PERMISSIONS | {
+    Permission.WORKSPACE_UPDATE,
+    Permission.MEMBERS_MANAGE,
+}
+_ROLE_PERMISSIONS: Final[dict[str, frozenset[Permission]]] = {
+    "owner": _ADMIN_PERMISSIONS | {Permission.OWNERSHIP_TRANSFER},
+    "admin": _ADMIN_PERMISSIONS,
+    "editor": _READ_PERMISSIONS,
+    "viewer": _READ_PERMISSIONS,
+}
+_MANAGEABLE_TARGET_ROLES: Final[dict[str, frozenset[str]]] = {
+    "owner": frozenset({"admin", "editor", "viewer"}),
+    "admin": frozenset({"editor", "viewer"}),
+}
+
+
+def has_permission(role: str | None, permission: Permission) -> bool:
+    return role is not None and permission in _ROLE_PERMISSIONS.get(role, frozenset())
+
+
+def permits_membership_change(
+    actor_role: str | None,
+    *,
+    current_role: str | None = None,
+    proposed_role: str | None = None,
+) -> bool:
+    """Require each supplied role to be manageable by the actor."""
+    if actor_role is None or not has_permission(actor_role, Permission.MEMBERS_MANAGE):
+        return False
+    target_roles = _MANAGEABLE_TARGET_ROLES.get(actor_role, frozenset())
+    roles_to_check = [
+        role for role in (current_role, proposed_role) if role is not None
+    ]
+    return bool(roles_to_check) and all(role in target_roles for role in roles_to_check)

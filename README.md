@@ -20,6 +20,10 @@ roles, and organization ownership transfer. See the
 [workspace API and roles](docs/architecture/workspaces.md) and the
 [local isolation walkthrough](docs/security/local-workspaces.md).
 
+Phase 1.3 defines explicit workspace permissions in the API and database.
+The [local RBAC walkthrough](docs/security/local-workspace-rbac.md) covers
+all four roles and shows the effect of changing membership.
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

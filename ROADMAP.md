@@ -21,5 +21,6 @@ remain optional.
 
 Phase 1.1 delivers human JWT authentication, the local user record, and
 `GET /v1/me`. Phase 1.2 adds workspaces, membership roles, ownership transfer,
-and cross-workspace RLS. Subsequent Phase 1 increments cover service accounts,
-scoped credentials, and provisioning.
+and cross-workspace RLS. Phase 1.3 defines the typed workspace permission
+matrix and matching database policies. Subsequent Phase 1 increments
+cover service accounts, scoped credentials, and provisioning.

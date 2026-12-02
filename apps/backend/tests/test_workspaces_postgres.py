@@ -1,6 +1,8 @@
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from itertools import product
 from threading import Barrier
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -24,6 +26,11 @@ from knowledge_engine.identity.principal import VerifiedHuman
 from knowledge_engine.identity.repository import resolve_human
 from knowledge_engine.identity.tokens import JwksCache
 from knowledge_engine.main import create_app
+from knowledge_engine.workspaces.authorization import (
+    Permission,
+    has_permission,
+    permits_membership_change,
+)
 from knowledge_engine.workspaces.models import WorkspaceConflict, WorkspaceForbidden
 from knowledge_engine.workspaces.repository import Workspaces, workspace_transaction
 
@@ -178,6 +185,27 @@ def test_workspace_api_roles_and_cross_workspace_masking(
             == 403
         )
         assert (
+            api.patch(
+                f"{roster}/{users['admin']}",
+                headers=headers[role],
+                json={"role": "viewer"},
+            ).status_code
+            == 403
+        )
+        assert (
+            api.delete(f"{roster}/{users['admin']}", headers=headers[role]).status_code
+            == 403
+        )
+        assert (
+            api.post(
+                f"{root}/transfer-ownership",
+                headers=headers[role],
+                json={"user_id": str(users["admin"])},
+            ).status_code
+            == 403
+        )
+
+        assert (
             api.post(
                 roster,
                 headers=headers[role],
@@ -186,6 +214,12 @@ def test_workspace_api_roles_and_cross_workspace_masking(
             == 403
         )
 
+    assert (
+        api.patch(
+            root, headers=headers["owner"], json={"name": "Owner rename"}
+        ).status_code
+        == 200
+    )
     assert (
         api.patch(root, headers=headers["admin"], json={"name": "Renamed"}).status_code
         == 200
@@ -206,6 +240,18 @@ def test_workspace_api_roles_and_cross_workspace_masking(
         ).status_code
         == 403
     )
+    for target_id in (users["viewer"], uuid4()):
+        forbidden_body = {"user_id": str(target_id), "role": "admin"}
+        add = api.post(roster, headers=headers["admin"], json=forbidden_body)
+        edit = api.patch(
+            f"{roster}/{target_id}", headers=headers["admin"], json={"role": "admin"}
+        )
+        assert add.status_code == edit.status_code == 403
+        assert (
+            add.json()
+            == edit.json()
+            == {"detail": "Insufficient workspace permissions"}
+        )
     assert (
         api.delete(f"{roster}/{users['owner']}", headers=headers["admin"]).status_code
         == 403
@@ -338,6 +384,121 @@ def test_workspace_api_roles_and_cross_workspace_masking(
     roles = {entry["user_id"]: entry["role"] for entry in final_members}
     assert roles[str(users["editor"])] == "owner"
     assert roles[str(users["owner"])] == "admin"
+
+
+def test_postgresql_permission_and_target_matrices_match_application(
+    database: DisposableDatabase,
+) -> None:
+    roles = ["owner", "admin", "editor", "viewer", "unknown", "Owner", "", None]
+    ids = [permission.value for permission in Permission] + [
+        "workspace:delete",
+        "",
+        None,
+    ]
+    with database.runtime.connect() as conn:
+        for role, permission_id in product(roles, ids):
+            allowed = conn.scalar(
+                text("SELECT knowledge_engine.workspace_permission_allows(:role, :id)"),
+                {"role": role, "id": permission_id},
+            )
+            assert allowed is has_permission(role, cast(Permission, permission_id)), (
+                role,
+                permission_id,
+            )
+        for role, target in product(roles, repeat=2):
+            allowed = conn.scalar(
+                text(
+                    "SELECT knowledge_engine.workspace_member_role_allows("
+                    ":role, :target)"
+                ),
+                {"role": role, "target": target},
+            )
+            assert allowed is permits_membership_change(role, proposed_role=target), (
+                role,
+                target,
+            )
+
+
+def test_same_signed_token_resolves_live_permissions_per_workspace(
+    api: TestClient, database: DisposableDatabase, key_pair: tuple[RSAPrivateKey, PyJWK]
+) -> None:
+    users = {
+        label: add_human(database.owner, f"live-{label}")
+        for label in ("owner", "other", "member")
+    }
+    headers = {
+        label: {
+            "Authorization": "Bearer "
+            + mint(key_pair[0], claims={"sub": f"live-{label}"})
+        }
+        for label in users
+    }
+    member = headers["member"]
+    workspaces = Workspaces(database.runtime)
+    first = workspaces.create(users["owner"], "First", "organization")
+    second = workspaces.create(users["other"], "Second", "organization")
+    first_path = f"/v1/workspaces/{first.id}"
+    second_path = f"/v1/workspaces/{second.id}"
+    workspaces.add_member(users["owner"], first.id, users["member"], "admin")
+    workspaces.add_member(users["other"], second.id, users["member"], "viewer")
+    assert (
+        api.patch(first_path, headers=member, json={"name": "Allowed"}).status_code
+        == 200
+    )
+    assert (
+        api.patch(second_path, headers=member, json={"name": "Denied"}).status_code
+        == 403
+    )
+
+    assert (
+        api.patch(
+            f"{first_path}/members/{users['member']}",
+            headers=headers["owner"],
+            json={"role": "editor"},
+        ).status_code
+        == 200
+    )
+    assert (
+        api.patch(first_path, headers=member, json={"name": "Denied"}).status_code
+        == 403
+    )
+    assert api.get(first_path, headers=member).status_code == 200
+
+    assert (
+        api.post(
+            f"{first_path}/transfer-ownership",
+            headers=headers["owner"],
+            json={"user_id": str(users["member"])},
+        ).status_code
+        == 200
+    )
+    assert (
+        api.patch(first_path, headers=member, json={"name": "Owner rename"}).status_code
+        == 200
+    )
+    assert (
+        api.post(
+            f"{first_path}/transfer-ownership",
+            headers=headers["owner"],
+            json={"user_id": str(users["owner"])},
+        ).status_code
+        == 403
+    )
+
+    assert (
+        api.delete(
+            f"{second_path}/members/{users['member']}",
+            headers=headers["other"],
+        ).status_code
+        == 204
+    )
+    assert api.get(second_path, headers=member).status_code == 404
+    assert [
+        item["id"] for item in api.get("/v1/workspaces", headers=member).json()["items"]
+    ] == [str(first.id)]
+    suspend(database.owner, users["member"])
+    assert api.get(first_path, headers=member).status_code == 401
+    assert api.get("/v1/workspaces", headers=member).status_code == 401
 
 
 def test_rls_scope_role_and_connection_pool_reset(database: DisposableDatabase) -> None:

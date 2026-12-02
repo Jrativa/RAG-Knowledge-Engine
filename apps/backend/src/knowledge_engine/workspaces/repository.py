@@ -1,13 +1,18 @@
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC
-from typing import Any, Literal
+from typing import Any
 from uuid import UUID
 
 from psycopg.errors import UniqueViolation
 from sqlalchemy import Connection, Engine, Row, text
 from sqlalchemy.exc import IntegrityError
 
+from knowledge_engine.workspaces.authorization import (
+    Permission,
+    has_permission,
+    permits_membership_change,
+)
 from knowledge_engine.workspaces.models import (
     MemberRole,
     Membership,
@@ -15,7 +20,6 @@ from knowledge_engine.workspaces.models import (
     WorkspaceConflict,
     WorkspaceForbidden,
     WorkspaceNotFound,
-    WorkspaceRole,
     WorkspaceType,
 )
 
@@ -94,50 +98,74 @@ def _get_membership(
 
 
 def _write_role(
-    connection: Connection, scope_id: UUID, target_id: UUID | None = None
-) -> object:
-    return connection.scalar(
-        text("SELECT knowledge_engine.workspace_write_role(:id, :target)"),
-        {"id": scope_id, "target": target_id},
+    connection: Connection,
+    scope_id: UUID,
+    permission: Permission,
+    target_id: UUID | None,
+) -> str | None:
+    role = connection.scalar(
+        text("SELECT knowledge_engine.workspace_write_role(:id, :target, :permission)"),
+        {"id": scope_id, "target": target_id, "permission": permission.value},
     )
+    return role if isinstance(role, str) else None
 
 
-def _read_role(connection: Connection, scope_id: UUID) -> object:
-    return connection.scalar(
+def _read_role(connection: Connection, scope_id: UUID) -> str | None:
+    role = connection.scalar(
         text("SELECT knowledge_engine.workspace_role(:id)"), {"id": scope_id}
     )
+    return role if isinstance(role, str) else None
+
+
+def _require_permission(role: str | None, permission: Permission) -> str:
+    if role is None or not has_permission(role, Permission.WORKSPACE_READ):
+        raise WorkspaceNotFound("Workspace not found")
+    if not has_permission(role, permission):
+        raise WorkspaceForbidden("Insufficient workspace permissions")
+    return role
+
+
+def _require_membership_change(
+    actor_role: str,
+    *,
+    current_role: str | None = None,
+    proposed_role: str | None = None,
+) -> None:
+    if not permits_membership_change(
+        actor_role, current_role=current_role, proposed_role=proposed_role
+    ):
+        raise WorkspaceForbidden("Insufficient workspace permissions")
 
 
 def _start_mutation(
     connection: Connection,
     scope_id: UUID,
+    permission: Permission,
     target_id: UUID | None = None,
     *,
     organization_only: bool = False,
-) -> tuple[Workspace, Literal["owner", "admin"]]:
+    proposed_role: MemberRole | None = None,
+) -> tuple[Workspace, str]:
     workspace = _get_workspace(connection, scope_id)
     if organization_only:
         _require_organization(workspace)
-    role = _write_role(connection, scope_id, target_id)
+    role = _require_permission(_read_role(connection, scope_id), permission)
+    if proposed_role is not None:
+        _require_membership_change(role, proposed_role=proposed_role)
+
+    locked_role = _write_role(connection, scope_id, permission, target_id)
     workspace = _get_workspace(connection, scope_id)
-    if role == "owner":
-        return workspace, "owner"
-    if role == "admin":
-        return workspace, "admin"
-    if (
-        target_id is not None
-        and workspace.status == "active"
-        and _read_role(connection, scope_id) in ("owner", "admin")
-    ):
-        raise WorkspaceNotFound("Member not found")
-    raise WorkspaceForbidden("Insufficient workspace permissions")
-
-
-def _require_manageable_role(
-    actor_role: Literal["owner", "admin"], target_role: WorkspaceRole
-) -> None:
-    if target_role == "owner" or (actor_role == "admin" and target_role == "admin"):
+    role = _require_permission(
+        _read_role(connection, scope_id) if locked_role is None else locked_role,
+        permission,
+    )
+    if proposed_role is not None:
+        _require_membership_change(role, proposed_role=proposed_role)
+    if locked_role is None:
+        if target_id is not None and workspace.status == "active":
+            raise WorkspaceNotFound("Member not found")
         raise WorkspaceForbidden("Insufficient workspace permissions")
+    return workspace, role
 
 
 def _require_organization(workspace: Workspace) -> None:
@@ -178,11 +206,15 @@ class Workspaces:
 
     def get(self, actor_id: UUID, scope_id: UUID) -> Workspace:
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
-            return _get_workspace(connection, scope_id)
+            workspace = _get_workspace(connection, scope_id)
+            _require_permission(
+                _read_role(connection, scope_id), Permission.WORKSPACE_READ
+            )
+            return workspace
 
     def rename(self, actor_id: UUID, scope_id: UUID, name: str) -> Workspace:
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
-            _start_mutation(connection, scope_id)
+            _start_mutation(connection, scope_id, Permission.WORKSPACE_UPDATE)
             return _workspace(
                 connection.execute(
                     text(
@@ -198,6 +230,9 @@ class Workspaces:
     ) -> list[Membership]:
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
             _get_workspace(connection, scope_id)
+            _require_permission(
+                _read_role(connection, scope_id), Permission.MEMBERS_READ
+            )
             rows = connection.execute(
                 text(
                     f"SELECT {_MEMBERSHIP_COLUMNS} "
@@ -215,10 +250,14 @@ class Workspaces:
         self, actor_id: UUID, scope_id: UUID, user_id: UUID, role: MemberRole
     ) -> Membership:
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
-            workspace, actor_role = _start_mutation(
-                connection, scope_id, user_id, organization_only=True
+            workspace, _ = _start_mutation(
+                connection,
+                scope_id,
+                Permission.MEMBERS_MANAGE,
+                user_id,
+                organization_only=True,
+                proposed_role=role,
             )
-            _require_manageable_role(actor_role, role)
             try:
                 row = connection.execute(
                     text(
@@ -246,10 +285,7 @@ class Workspaces:
         self, actor_id: UUID, scope_id: UUID, user_id: UUID, role: MemberRole
     ) -> Membership:
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
-            actor_role = self._membership_mutation(
-                connection, scope_id, user_id, require_active_target=True
-            )
-            _require_manageable_role(actor_role, role)
+            self._membership_mutation(connection, scope_id, user_id, proposed_role=role)
             row = connection.execute(
                 text(
                     "UPDATE knowledge_engine.workspace_memberships SET role = :role "
@@ -262,9 +298,7 @@ class Workspaces:
 
     def remove_member(self, actor_id: UUID, scope_id: UUID, user_id: UUID) -> None:
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
-            self._membership_mutation(
-                connection, scope_id, user_id, require_active_target=False
-            )
+            self._membership_mutation(connection, scope_id, user_id)
             connection.execute(
                 text(
                     "DELETE FROM knowledge_engine.workspace_memberships "
@@ -276,8 +310,9 @@ class Workspaces:
     def transfer(self, actor_id: UUID, scope_id: UUID, user_id: UUID) -> Workspace:
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
             workspace = _get_workspace(connection, scope_id)
-            if _read_role(connection, scope_id) != "owner":
-                raise WorkspaceForbidden("Insufficient workspace permissions")
+            _require_permission(
+                _read_role(connection, scope_id), Permission.OWNERSHIP_TRANSFER
+            )
             _require_organization(workspace)
             if (
                 connection.scalar(
@@ -290,8 +325,9 @@ class Workspaces:
                 is not True
             ):
                 _get_workspace(connection, scope_id)
-                if _read_role(connection, scope_id) != "owner":
-                    raise WorkspaceForbidden("Insufficient workspace permissions")
+                _require_permission(
+                    _read_role(connection, scope_id), Permission.OWNERSHIP_TRANSFER
+                )
                 raise WorkspaceConflict(
                     "Transfer requires another active workspace member"
                 )
@@ -303,16 +339,19 @@ class Workspaces:
         scope_id: UUID,
         user_id: UUID,
         *,
-        require_active_target: bool,
-    ) -> Literal["owner", "admin"]:
+        proposed_role: MemberRole | None = None,
+    ) -> None:
         _, actor_role = _start_mutation(
             connection,
             scope_id,
-            user_id if require_active_target else None,
+            Permission.MEMBERS_MANAGE,
+            user_id if proposed_role is not None else None,
             organization_only=True,
+            proposed_role=proposed_role,
         )
         member = _get_membership(connection, scope_id, user_id)
         if member is None:
             raise WorkspaceNotFound("Member not found")
-        _require_manageable_role(actor_role, member.role)
-        return actor_role
+        _require_membership_change(
+            actor_role, current_role=member.role, proposed_role=proposed_role
+        )
