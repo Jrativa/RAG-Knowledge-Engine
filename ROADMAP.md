@@ -25,3 +25,5 @@ and cross-workspace RLS. Phase 1.3 defines the typed workspace permission
 matrix and matching database policies. Phase 1.4 adds workspace service
 accounts and read-scoped API keys. Phase 1.5 adds integration-owned
 workspace provisioning and bootstrap key management.
+Phase 1.6 adds combined cross-tenant verification at the HTTP and
+PostgreSQL boundaries, including pooled connection cleanup.

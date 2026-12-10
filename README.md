@@ -33,6 +33,9 @@ and bootstrap read-only service keys. See the
 [provisioning API](docs/api/provisioning.md) and
 [local operator walkthrough](docs/security/local-workspace-provisioning.md).
 
+Phase 1.6 verifies tenant isolation across human, service, and provisioning
+requests. See the [disposable PostgreSQL suite](docs/security/tenant-isolation.md).
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

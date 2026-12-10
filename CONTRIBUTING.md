@@ -61,3 +61,8 @@ authentication, account and key isolation, revocation, and concurrency.
 
 Run `make integration-provisioning` for the disposable PostgreSQL
 provisioning suite, including namespace isolation and replay races.
+
+Run `make integration-isolation` for the Phase 1.6 combined tenant matrix.
+It verifies the three principal families, effective PostgreSQL privileges,
+cross-tenant constraints, and pooled connection cleanup at migration head.
+See the [tenant isolation guide](docs/security/tenant-isolation.md).

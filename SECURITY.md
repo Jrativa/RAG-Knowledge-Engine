@@ -30,6 +30,10 @@ their use. Keep PostgreSQL bind-parameter logging disabled for provisioning
 requests, including error logging. See the
 [provisioning security decision](docs/adr/0006-integration-workspace-provisioning.md).
 
+The [tenant isolation suite](docs/security/tenant-isolation.md) checks the
+current authentication, authorization, and PostgreSQL boundaries together
+in disposable databases.
+
 Create separate database passwords for bootstrapping, migrations, and
 runtime use. Keep `.env` out of version control. See the
 [database ADR](docs/adr/0001-backend-database-foundation.md) for the role
