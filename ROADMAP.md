@@ -27,3 +27,7 @@ accounts and read-scoped API keys. Phase 1.5 adds integration-owned
 workspace provisioning and bootstrap key management.
 Phase 1.6 adds combined cross-tenant verification at the HTTP and
 PostgreSQL boundaries, including pooled connection cleanup.
+
+Phase 2 adds workspace-scoped knowledge base CRUD, separate retrieval
+settings, and versioned indexing profiles. Document ingestion, indexing,
+embeddings, and retrieval execution remain later milestones.

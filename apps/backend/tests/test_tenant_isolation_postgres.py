@@ -396,6 +396,8 @@ def test_provisioning_namespaces_and_bootstrap_key_lifecycles_are_independent(
 
 
 _RLS_TABLES = {
+    "knowledge_bases",
+    "knowledge_base_indexing_profiles",
     "workspaces",
     "workspace_memberships",
     "service_accounts",
@@ -405,6 +407,8 @@ _RLS_TABLES = {
     "provisioned_workspaces",
 }
 _SCOPE_FUNCTIONS = {
+    "create_knowledge_base",
+    "publish_indexing_profile",
     "resolve_human_user",
     "workspace_role",
     "workspace_write_role",
@@ -490,6 +494,9 @@ def test_effective_runtime_privileges_and_function_boundary(
             ("workspace_memberships", "SELECT"),
             ("workspace_memberships", "DELETE"),
             ("service_accounts", "SELECT"),
+            ("knowledge_bases", "SELECT"),
+            ("knowledge_bases", "DELETE"),
+            ("knowledge_base_indexing_profiles", "SELECT"),
         }
         columns = {
             (row.relname, row.attname, row.privilege)
@@ -513,6 +520,8 @@ def test_effective_runtime_privileges_and_function_boundary(
             "workspace_memberships",
             "service_accounts",
             "service_account_keys",
+            "knowledge_bases",
+            "knowledge_base_indexing_profiles",
         }
         assert not {table for table, _, _ in columns} & (protected | {"users"})
         key_metadata = {
@@ -562,6 +571,10 @@ def test_effective_runtime_privileges_and_function_boundary(
                 )
             },
             ("service_account_keys", "revoked_at", "UPDATE"),
+            *{
+                ("knowledge_bases", col, "UPDATE")
+                for col in ("name", "description", "retrieval_top_k")
+            },
         }
 
         functions = conn.execute(

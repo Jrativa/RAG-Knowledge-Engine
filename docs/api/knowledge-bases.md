@@ -1,0 +1,85 @@
+# Knowledge bases API
+
+Use a human access token in the Bearer header. Every operation selects a
+workspace from the URL and uses the caller’s current membership.
+ 
+| Action | Owner | Admin | Editor | Viewer |
+| --- | --- | --- | --- | --- |
+| List and read knowledge bases, settings, and profile history | Yes | Yes | Yes | Yes |
+| Create a knowledge base | Yes | Yes | Yes | |
+| Update metadata, retrieval settings, or current indexing profile | Yes | Yes | Yes | |
+| Delete a knowledge base | Yes | Yes | | |
+
+## Routes
+
+Paths start at `/v1/workspaces/{workspace_id}/knowledge-bases`.
+
+| Method and suffix | Request | Success |
+| --- | --- | --- |
+| `GET` collection | Optional `limit` and UUID `after` | 200 page |
+| `POST` collection | Name, description, and initial settings | 201 knowledge base |
+| `GET /{kb_id}` | | 200 knowledge base |
+| `PATCH /{kb_id}` | At least one of `name` or `description` | 200 knowledge base |
+| `DELETE /{kb_id}` | | 204 |
+| `GET /{kb_id}/retrieval-config` | | 200 retrieval settings |
+| `PUT /{kb_id}/retrieval-config` | `top_k` | 200 retrieval settings |
+| `GET /{kb_id}/indexing-config` | | 200 current indexing profile |
+| `PUT /{kb_id}/indexing-config` | `expected_version` and complete indexing settings | 200 new indexing profile |
+| `GET /{kb_id}/indexing-profiles` | Optional `limit` and integer `after` | 200 profile page |
+| `GET /{kb_id}/indexing-profiles/{version}` | | 200 historical indexing profile |
+
+Pages return `items` and `next_cursor`. Set `after` to the previous
+page's cursor to continue. The default limit is 50, maximum 100.
+Collections sort by knowledge-base UUID and history sorts by ascending
+version.
+
+## Request bodies and settings
+
+Create a knowledge base with a name of 1–120 characters and an optional
+description of up to 1,000 characters. Use null to clear a description.
+A knowledge base starts at indexing version 1.
+
+```json
+{
+  "name": "Acme handbook",
+  "description": "Internal reference",
+  "indexing_config": {
+    "embedding_model_id": "portable-encoder",
+    "embedding_model_revision": "2026-a",
+    "embedding_dimensions": 384,
+    "chunk_size": 256,
+    "chunk_overlap": 32
+  },
+  "retrieval_config": {"top_k": 10}
+}
+```
+
+Model ID and revision are provider-neutral identifiers, each 1–255
+characters. Dimensions range from 1 to 65,536. Chunk size and overlap
+are measured in tokens. Chunk size ranges from 1 to 8,192, and overlap
+must be nonnegative and smaller than chunk size. Retrieval `top_k`
+ranges from 1 to 100 and defaults to 10 on creation.
+
+An indexing profile response contains `workspace_id`, `knowledge_base_id`,
+`version`, `config`, and `created_at`. PUT to `indexing-config` takes the
+complete inner indexing settings plus `expected_version`. It stores a
+new immutable version and makes it current. The knowledge base response
+reports that version in `current_indexing_version`. Updating retrieval
+settings leaves the indexing configuration and history intact.
+
+The current profile is the requested indexing configuration. Phase 2
+stores configuration and profile history. Index creation starts in later phases.
+
+## Errors and deletion
+
+Missing or invalid credentials return 401. A valid service key receives
+403 for its own workspace and 404 for a foreign workspace. Provisioning
+credentials are only valid on provisioning routes.
+
+A human without the required role receives 403 for a visible resource.
+Unknown or cross-workspace workspace, knowledge-base, and version IDs
+return 404. A stale `expected_version` returns 409, and invalid request
+fields return 422.
+
+Deleting a knowledge base permanently deletes its indexing profile
+history in the same transaction. Other knowledge bases remain available.

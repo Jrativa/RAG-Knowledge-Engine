@@ -46,6 +46,8 @@ jobs:
         run: make integration-provisioning
       - name: Verify tenant isolation in a disposable database
         run: make integration-isolation
+      - name: Exercise knowledge bases in a disposable database
+        run: make integration-knowledge-bases
       - name: Stop Compose stack
         if: always() && hashFiles('.env') != ''
         run: docker compose down --volumes

@@ -10,19 +10,34 @@ class Permission(StrEnum):
     OWNERSHIP_TRANSFER = "ownership:transfer"
     SERVICE_ACCOUNTS_MANAGE = "service_accounts:manage"
     API_KEYS_MANAGE = "api_keys:manage"
+    KNOWLEDGE_BASES_READ = "knowledge_bases:read"
+    KNOWLEDGE_BASES_CREATE = "knowledge_bases:create"
+    KNOWLEDGE_BASES_UPDATE = "knowledge_bases:update"
+    KNOWLEDGE_BASES_DELETE = "knowledge_bases:delete"
 
 
-_READ_PERMISSIONS = frozenset({Permission.WORKSPACE_READ, Permission.MEMBERS_READ})
-_ADMIN_PERMISSIONS = _READ_PERMISSIONS | {
+_READ_PERMISSIONS = frozenset(
+    {
+        Permission.WORKSPACE_READ,
+        Permission.MEMBERS_READ,
+        Permission.KNOWLEDGE_BASES_READ,
+    }
+)
+_EDITOR_PERMISSIONS = _READ_PERMISSIONS | {
+    Permission.KNOWLEDGE_BASES_CREATE,
+    Permission.KNOWLEDGE_BASES_UPDATE,
+}
+_ADMIN_PERMISSIONS = _EDITOR_PERMISSIONS | {
     Permission.WORKSPACE_UPDATE,
     Permission.MEMBERS_MANAGE,
     Permission.SERVICE_ACCOUNTS_MANAGE,
     Permission.API_KEYS_MANAGE,
+    Permission.KNOWLEDGE_BASES_DELETE,
 }
 _ROLE_PERMISSIONS: Final[dict[str, frozenset[Permission]]] = {
     "owner": _ADMIN_PERMISSIONS | {Permission.OWNERSHIP_TRANSFER},
     "admin": _ADMIN_PERMISSIONS,
-    "editor": _READ_PERMISSIONS,
+    "editor": _EDITOR_PERMISSIONS,
     "viewer": _READ_PERMISSIONS,
 }
 _MANAGEABLE_TARGET_ROLES: Final[dict[str, frozenset[str]]] = {

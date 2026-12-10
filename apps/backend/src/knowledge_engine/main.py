@@ -15,6 +15,7 @@ from knowledge_engine.identity.routes import (
     create_identity_router,
     create_principal_authenticator,
 )
+from knowledge_engine.knowledge_bases.routes import create_knowledge_base_router
 from knowledge_engine.provisioning.routes import create_provisioning_router
 from knowledge_engine.service_accounts.routes import create_service_account_router
 from knowledge_engine.workspaces.routes import create_workspace_router
@@ -50,6 +51,7 @@ def create_app(
     app.include_router(create_workspace_router(engine, authenticate))
     app.include_router(create_service_account_router(engine, authenticate))
     app.include_router(create_provisioning_router(engine))
+    app.include_router(create_knowledge_base_router(engine, authenticate))
 
     @app.get("/health/live", tags=["health"])
     def liveness() -> HealthStatus:

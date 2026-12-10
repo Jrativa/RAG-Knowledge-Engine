@@ -1,0 +1,351 @@
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import Connection, Engine, Row, text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.sql.elements import TextClause
+
+from knowledge_engine.knowledge_bases.models import (
+    IndexingConfig,
+    IndexingProfile,
+    KnowledgeBase,
+    RetrievalConfig,
+)
+from knowledge_engine.workspaces.authorization import Permission
+from knowledge_engine.workspaces.models import (
+    WorkspaceConflict,
+    WorkspaceForbidden,
+    WorkspaceNotFound,
+)
+from knowledge_engine.workspaces.repository import (
+    require_workspace_action,
+    workspace_transaction,
+)
+
+_KB_COLUMNS = (
+    "id, workspace_id, name, description, current_indexing_version, "
+    "created_at, updated_at"
+)
+_PROFILE_COLUMNS = (
+    "workspace_id, knowledge_base_id, version, embedding_model_id, "
+    "embedding_model_revision, embedding_dimensions, "
+    "chunk_size, chunk_overlap, created_at"
+)
+_KB_SCOPE = "WHERE workspace_id = :workspace AND id = :kb"
+_PROFILE_SCOPE = "WHERE workspace_id = :workspace AND knowledge_base_id = :kb"
+_VERSION_VALUES = ":model_id, :revision, :dimensions, :chunk_size, :chunk_overlap"
+
+
+def _kb(row: Row[Any] | None) -> KnowledgeBase:
+    if row is None:
+        raise WorkspaceNotFound("Knowledge base not found")
+    return KnowledgeBase(
+        id=row.id,
+        workspace_id=row.workspace_id,
+        name=row.name,
+        description=row.description,
+        current_indexing_version=row.current_indexing_version,
+        created_at=row.created_at.astimezone(UTC),
+        updated_at=row.updated_at.astimezone(UTC),
+    )
+
+
+def _profile(row: Row[Any] | None) -> IndexingProfile:
+    if row is None:
+        raise WorkspaceNotFound("Indexing profile not found")
+    return IndexingProfile(
+        workspace_id=row.workspace_id,
+        knowledge_base_id=row.knowledge_base_id,
+        version=row.version,
+        config=IndexingConfig(
+            row.embedding_model_id,
+            row.embedding_model_revision,
+            row.embedding_dimensions,
+            row.chunk_size,
+            row.chunk_overlap,
+        ),
+        created_at=row.created_at.astimezone(UTC),
+    )
+
+
+def _get_kb(conn: Connection, workspace_id: UUID, kb_id: UUID) -> KnowledgeBase:
+    return _kb(
+        conn.execute(
+            text(
+                f"SELECT {_KB_COLUMNS} FROM knowledge_engine.knowledge_bases "
+                f"{_KB_SCOPE}"
+            ),
+            {"workspace": workspace_id, "kb": kb_id},
+        ).one_or_none()
+    )
+
+
+def _version_params(config: IndexingConfig) -> dict[str, str | int]:
+    return {
+        "model_id": config.embedding_model_id,
+        "revision": config.embedding_model_revision,
+        "dimensions": config.embedding_dimensions,
+        "chunk_size": config.chunk_size,
+        "chunk_overlap": config.chunk_overlap,
+    }
+
+
+def _mutate_profile(
+    conn: Connection, statement: TextClause, params: dict[str, Any]
+) -> Any:
+    try:
+        return conn.scalar(statement, params)
+    except DBAPIError as error:
+        state = getattr(error.orig, "sqlstate", None)
+        if state == "KE403":
+            raise WorkspaceForbidden("Insufficient workspace permissions") from None
+        if state == "KE404":
+            raise WorkspaceNotFound("Knowledge base not found") from None
+        if state == "KE409":
+            raise WorkspaceConflict("Expected indexing version is stale") from None
+        raise
+
+
+class KnowledgeBases:
+    def __init__(self, engine: Engine) -> None:
+        self.engine = engine
+
+    @contextmanager
+    def _item(
+        self,
+        actor: UUID,
+        workspace: UUID,
+        kb_id: UUID,
+        permission: Permission = Permission.KNOWLEDGE_BASES_READ,
+    ) -> Iterator[tuple[Connection, KnowledgeBase]]:
+        with workspace_transaction(self.engine, actor, workspace) as conn:
+            require_workspace_action(
+                conn, workspace, Permission.KNOWLEDGE_BASES_READ, write=False
+            )
+            kb = _get_kb(conn, workspace, kb_id)
+            if permission != Permission.KNOWLEDGE_BASES_READ:
+                require_workspace_action(conn, workspace, permission, write=True)
+            yield conn, kb
+
+    def create(
+        self,
+        actor: UUID,
+        workspace: UUID,
+        name: str,
+        description: str | None,
+        indexing: IndexingConfig,
+        retrieval: RetrievalConfig,
+    ) -> KnowledgeBase:
+        with workspace_transaction(self.engine, actor, workspace) as conn:
+            require_workspace_action(
+                conn, workspace, Permission.KNOWLEDGE_BASES_CREATE, write=True
+            )
+            kb_id = _mutate_profile(
+                conn,
+                text(
+                    "SELECT knowledge_engine.create_knowledge_base("
+                    f":workspace, :name, :description, :top_k, {_VERSION_VALUES})"
+                ),
+                {
+                    "workspace": workspace,
+                    "name": name,
+                    "description": description,
+                    "top_k": retrieval.top_k,
+                    **_version_params(indexing),
+                },
+            )
+            return _get_kb(conn, workspace, kb_id)
+
+    def list_own(
+        self,
+        actor: UUID,
+        workspace: UUID,
+        after: UUID | None,
+        size: int,
+    ) -> list[KnowledgeBase]:
+        with workspace_transaction(self.engine, actor, workspace) as conn:
+            require_workspace_action(
+                conn, workspace, Permission.KNOWLEDGE_BASES_READ, write=False
+            )
+            rows = conn.execute(
+                text(
+                    f"SELECT {_KB_COLUMNS} FROM knowledge_engine.knowledge_bases "
+                    "WHERE workspace_id = :workspace "
+                    "AND (CAST(:after AS uuid) IS NULL OR id > CAST(:after AS uuid)) "
+                    "ORDER BY id LIMIT :size"
+                ),
+                {"workspace": workspace, "after": after, "size": size},
+            )
+            return [_kb(row) for row in rows]
+
+    def get(self, actor: UUID, workspace: UUID, kb_id: UUID) -> KnowledgeBase:
+        with self._item(actor, workspace, kb_id) as (_, kb):
+            return kb
+
+    def update(
+        self,
+        actor: UUID,
+        workspace: UUID,
+        kb_id: UUID,
+        *,
+        name: str | None,
+        description: str | None,
+        set_description: bool,
+    ) -> KnowledgeBase:
+        with self._item(actor, workspace, kb_id, Permission.KNOWLEDGE_BASES_UPDATE) as (
+            conn,
+            _,
+        ):
+            row = conn.execute(
+                text(
+                    "UPDATE knowledge_engine.knowledge_bases "
+                    "SET name = coalesce(:name, name), "
+                    "description = CASE WHEN :set_description "
+                    "THEN CAST(:description AS text) "
+                    f"ELSE description END {_KB_SCOPE} RETURNING {_KB_COLUMNS}"
+                ),
+                {
+                    "workspace": workspace,
+                    "kb": kb_id,
+                    "name": name,
+                    "description": description,
+                    "set_description": set_description,
+                },
+            ).one_or_none()
+            return _kb(row)
+
+    def delete(self, actor: UUID, workspace: UUID, kb_id: UUID) -> None:
+        with self._item(actor, workspace, kb_id, Permission.KNOWLEDGE_BASES_DELETE) as (
+            conn,
+            _,
+        ):
+            deleted = conn.scalar(
+                text(
+                    "DELETE FROM knowledge_engine.knowledge_bases "
+                    f"{_KB_SCOPE} RETURNING id"
+                ),
+                {"workspace": workspace, "kb": kb_id},
+            )
+            if deleted is None:
+                raise WorkspaceNotFound("Knowledge base not found")
+
+    def retrieval(
+        self,
+        actor: UUID,
+        workspace: UUID,
+        kb_id: UUID,
+    ) -> RetrievalConfig:
+        with self._item(actor, workspace, kb_id) as (conn, _):
+            top_k = conn.scalar(
+                text(
+                    "SELECT retrieval_top_k FROM knowledge_engine.knowledge_bases "
+                    f"{_KB_SCOPE}"
+                ),
+                {"workspace": workspace, "kb": kb_id},
+            )
+            if top_k is None:
+                raise WorkspaceNotFound("Knowledge base not found")
+            return RetrievalConfig(top_k)
+
+    def replace_retrieval(
+        self,
+        actor: UUID,
+        workspace: UUID,
+        kb_id: UUID,
+        retrieval: RetrievalConfig,
+    ) -> RetrievalConfig:
+        with self._item(actor, workspace, kb_id, Permission.KNOWLEDGE_BASES_UPDATE) as (
+            conn,
+            _,
+        ):
+            top_k = conn.scalar(
+                text(
+                    "UPDATE knowledge_engine.knowledge_bases "
+                    "SET retrieval_top_k = :top_k "
+                    f"{_KB_SCOPE} RETURNING retrieval_top_k"
+                ),
+                {"workspace": workspace, "kb": kb_id, "top_k": retrieval.top_k},
+            )
+            if top_k is None:
+                raise WorkspaceNotFound("Knowledge base not found")
+            return RetrievalConfig(top_k)
+
+    def profile(
+        self,
+        actor: UUID,
+        workspace: UUID,
+        kb_id: UUID,
+        version: int | None = None,
+    ) -> IndexingProfile:
+        with self._item(actor, workspace, kb_id) as (conn, kb):
+            return self._read_profile(
+                conn, workspace, kb_id, version or kb.current_indexing_version
+            )
+
+    def publish(
+        self,
+        actor: UUID,
+        workspace: UUID,
+        kb_id: UUID,
+        expected_version: int,
+        indexing: IndexingConfig,
+    ) -> IndexingProfile:
+        with self._item(actor, workspace, kb_id, Permission.KNOWLEDGE_BASES_UPDATE) as (
+            conn,
+            _,
+        ):
+            new_version = _mutate_profile(
+                conn,
+                text(
+                    "SELECT knowledge_engine.publish_indexing_profile("
+                    f":workspace, :kb, :expected_version, {_VERSION_VALUES})"
+                ),
+                {
+                    "workspace": workspace,
+                    "kb": kb_id,
+                    "expected_version": expected_version,
+                    **_version_params(indexing),
+                },
+            )
+            return self._read_profile(conn, workspace, kb_id, new_version)
+
+    def profiles(
+        self,
+        actor: UUID,
+        workspace: UUID,
+        kb_id: UUID,
+        after: int,
+        size: int,
+    ) -> list[IndexingProfile]:
+        with self._item(actor, workspace, kb_id) as (conn, _):
+            rows = conn.execute(
+                text(
+                    f"SELECT {_PROFILE_COLUMNS} "
+                    "FROM knowledge_engine.knowledge_base_indexing_profiles "
+                    f"{_PROFILE_SCOPE} AND version > :after "
+                    "ORDER BY version LIMIT :size"
+                ),
+                {"workspace": workspace, "kb": kb_id, "after": after, "size": size},
+            )
+            return [_profile(row) for row in rows]
+
+    @staticmethod
+    def _read_profile(
+        conn: Connection,
+        workspace: UUID,
+        kb_id: UUID,
+        version: int,
+    ) -> IndexingProfile:
+        return _profile(
+            conn.execute(
+                text(
+                    f"SELECT {_PROFILE_COLUMNS} "
+                    "FROM knowledge_engine.knowledge_base_indexing_profiles "
+                    f"{_PROFILE_SCOPE} AND version = :version"
+                ),
+                {"workspace": workspace, "kb": kb_id, "version": version},
+            ).one_or_none()
+        )

@@ -33,6 +33,11 @@ and bootstrap read-only service keys. See the
 [provisioning API](docs/api/provisioning.md) and
 [local operator walkthrough](docs/security/local-workspace-provisioning.md).
 
+Phase 2 adds workspace-scoped knowledge base management, separate retrieval
+settings, and immutable indexing profile history. See the
+[knowledge bases API](docs/api/knowledge-bases.md) and
+[architecture](docs/architecture/knowledge-bases.md).
+
 Phase 1.6 verifies tenant isolation across human, service, and provisioning
 requests. See the [disposable PostgreSQL suite](docs/security/tenant-isolation.md).
 
