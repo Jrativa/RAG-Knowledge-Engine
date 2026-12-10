@@ -1,4 +1,4 @@
-.PHONY: sync check integration integration-identity integration-workspaces integration-service-accounts
+.PHONY: sync check integration integration-identity integration-workspaces integration-service-accounts integration-provisioning
 
 sync:
 	cd apps/backend && uv sync --locked
@@ -10,7 +10,7 @@ check: sync
 	cd apps/backend && uv run --locked pytest -m 'not integration'
 
 integration: sync
-	cd apps/backend && uv --quiet run --locked $(if $(wildcard .env),--env-file ../../.env) pytest -m 'integration and not identity_integration and not workspace_integration and not service_integration'
+	cd apps/backend && uv --quiet run --locked $(if $(wildcard .env),--env-file ../../.env) pytest -m 'integration and not identity_integration and not workspace_integration and not service_integration and not provisioning_integration'
 
 integration-identity: sync
 	bash infra/postgres/test-identity.sh
@@ -20,3 +20,6 @@ integration-workspaces: sync
 
 integration-service-accounts: sync
 	bash infra/postgres/test-identity.sh service_integration
+
+integration-provisioning: sync
+	bash infra/postgres/test-identity.sh provisioning_integration

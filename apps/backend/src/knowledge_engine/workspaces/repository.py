@@ -28,7 +28,10 @@ from knowledge_engine.workspaces.models import (
     WorkspaceType,
 )
 
-_WORKSPACE_COLUMNS = "id, name, type, status, owner_user_id, created_at, updated_at"
+_WORKSPACE_COLUMNS = (
+    "id, name, type, status, owner_user_id, owner_integration_id, "
+    "created_at, updated_at"
+)
 _MEMBERSHIP_COLUMNS = "workspace_id, user_id, role, created_at, updated_at"
 
 
@@ -39,6 +42,7 @@ def _workspace(row: Row[Any]) -> Workspace:
         type=row.type,
         status=row.status,
         owner_user_id=row.owner_user_id,
+        owner_integration_id=row.owner_integration_id,
         created_at=row.created_at.astimezone(UTC),
         updated_at=row.updated_at.astimezone(UTC),
     )

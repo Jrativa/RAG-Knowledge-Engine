@@ -27,12 +27,13 @@ from knowledge_engine.workspaces.repository import (
 )
 
 _ACCOUNT_COLUMNS = (
-    "id, workspace_id, created_by, name, description, status, allowed_scopes, "
+    "id, workspace_id, created_by, created_by_integration_id, name, "
+    "description, status, allowed_scopes, "
     "created_at, updated_at"
 )
 _KEY_COLUMNS = (
-    "id, workspace_id, service_account_id, created_by, scopes, "
-    "created_at, expires_at, revoked_at"
+    "id, workspace_id, service_account_id, created_by, created_by_integration_id, "
+    "scopes, created_at, expires_at, revoked_at"
 )
 
 
@@ -41,6 +42,7 @@ def _account(row: Row[Any]) -> ServiceAccount:
         id=row.id,
         workspace_id=row.workspace_id,
         created_by=row.created_by,
+        created_by_integration_id=row.created_by_integration_id,
         name=row.name,
         description=row.description,
         status=row.status,
@@ -56,6 +58,7 @@ def _key(row: Row[Any]) -> ServiceKey:
         workspace_id=row.workspace_id,
         service_account_id=row.service_account_id,
         created_by=row.created_by,
+        created_by_integration_id=row.created_by_integration_id,
         scopes=tuple(sorted(row.scopes)),
         created_at=row.created_at.astimezone(UTC),
         expires_at=row.expires_at.astimezone(UTC),

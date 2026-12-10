@@ -1,64 +1,32 @@
-import base64
-import binascii
-import hashlib
 import hmac
-import secrets
-from dataclasses import dataclass, field
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from sqlalchemy import Engine, text
 
+from knowledge_engine.identity.opaque_credentials import (
+    DUMMY_DIGEST,
+    GeneratedCredential,
+    generate_opaque_credential,
+    opaque_digest,
+    parse_opaque_credential,
+)
 from knowledge_engine.identity.principal import ServicePrincipal
 
 RESERVED_PREFIX = "ke_sa_"
 _PREFIX = "ke_sa_v1_"
-_SECRET_BYTES = 32
 _DIGEST_DOMAIN = b"knowledge-engine:service-api-key:v1\x00"
-_DUMMY_DIGEST = bytes(hashlib.sha256().digest_size)
-
-
-@dataclass(frozen=True, slots=True)
-class GeneratedCredential:
-    id: UUID
-    digest: bytes = field(repr=False)
-    raw: str = field(repr=False)
-
-
-def _digest(key_id: UUID, secret: bytes) -> bytes:
-    return hashlib.sha256(_DIGEST_DOMAIN + key_id.bytes + secret).digest()
-
-
-def _encode(secret: bytes) -> str:
-    return base64.urlsafe_b64encode(secret).rstrip(b"=").decode("ascii")
 
 
 def generate_credential() -> GeneratedCredential:
-    key_id = uuid4()
-    secret = secrets.token_bytes(_SECRET_BYTES)
-    return GeneratedCredential(
-        key_id, _digest(key_id, secret), f"{_PREFIX}{key_id}.{_encode(secret)}"
-    )
+    return generate_opaque_credential(_PREFIX, _DIGEST_DOMAIN)
 
 
 def credential_digest(credential: str) -> tuple[UUID, bytes] | None:
-    if (
-        not credential.startswith(_PREFIX)
-        or len(credential) != len(_PREFIX) + 36 + 1 + 43
-    ):
+    parsed = parse_opaque_credential(credential, _PREFIX)
+    if parsed is None:
         return None
-    public_id, _, suffix = credential[len(_PREFIX) :].partition(".")
-    try:
-        key_id = UUID(public_id)
-        secret = base64.b64decode(suffix + "=", altchars=b"-_", validate=True)
-    except (ValueError, binascii.Error):
-        return None
-    if (
-        str(key_id) != public_id
-        or len(secret) != _SECRET_BYTES
-        or _encode(secret) != suffix
-    ):
-        return None
-    return key_id, _digest(key_id, secret)
+    key_id, secret = parsed
+    return key_id, opaque_digest(_DIGEST_DOMAIN, key_id, secret)
 
 
 def resolve_service(engine: Engine, credential: str) -> ServicePrincipal | None:
@@ -76,7 +44,7 @@ def resolve_service(engine: Engine, credential: str) -> ServicePrincipal | None:
         ).one_or_none()
     matches = hmac.compare_digest(
         submitted_digest,
-        _DUMMY_DIGEST if candidate is None else bytes(candidate.digest),
+        DUMMY_DIGEST if candidate is None else bytes(candidate.digest),
     )
     if candidate is None or not matches:
         return None

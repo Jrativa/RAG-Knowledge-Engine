@@ -28,6 +28,11 @@ Phase 1.4 adds workspace-scoped service accounts and expiring API keys
 for machine clients. See the [API contract](docs/api/service-accounts.md)
 and [local verification walkthrough](docs/security/local-service-accounts.md).
 
+Phase 1.5 lets external integrations provision organization workspaces
+and bootstrap read-only service keys. See the
+[provisioning API](docs/api/provisioning.md) and
+[local operator walkthrough](docs/security/local-workspace-provisioning.md).
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

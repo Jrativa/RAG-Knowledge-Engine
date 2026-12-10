@@ -22,6 +22,9 @@ from knowledge_engine.identity.tokens import (
     JwksCache,
     KeyServiceUnavailable,
 )
+from knowledge_engine.provisioning.credentials import (
+    RESERVED_PREFIX as PROVISIONING_PREFIX,
+)
 from knowledge_engine.service_accounts.credentials import (
     RESERVED_PREFIX,
     resolve_service,
@@ -102,6 +105,8 @@ def create_principal_authenticator(
         if credentials is None:
             raise unauthorized()
         raw_credential = credentials.credentials
+        if raw_credential.startswith(PROVISIONING_PREFIX):
+            raise unauthorized()
         if raw_credential.startswith(RESERVED_PREFIX):
             try:
                 service = await run_in_threadpool(

@@ -24,6 +24,12 @@ them out of query strings, logs, and issue reports. Use TLS for remote
 API access. See the [service credential ADR](docs/adr/0005-service-credentials.md)
 and [rotation walkthrough](docs/security/local-service-accounts.md).
 
+Provisioning credentials are separate operator-issued Bearer secrets. Keep
+the one-time credential file private and revoke credentials at the end of
+their use. Keep PostgreSQL bind-parameter logging disabled for provisioning
+requests, including error logging. See the
+[provisioning security decision](docs/adr/0006-integration-workspace-provisioning.md).
+
 Create separate database passwords for bootstrapping, migrations, and
 runtime use. Keep `.env` out of version control. See the
 [database ADR](docs/adr/0001-backend-database-foundation.md) for the role

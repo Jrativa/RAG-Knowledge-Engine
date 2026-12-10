@@ -7,9 +7,13 @@ active human and a membership in that workspace.
 
 ```mermaid
 erDiagram
-    USERS ||--o{ WORKSPACES : owns
+    USERS o|--o{ WORKSPACES : owns
+    PROVISIONING_INTEGRATIONS o|--o{ WORKSPACES : owns
+    PROVISIONING_INTEGRATIONS ||--o{ PROVISIONING_CREDENTIALS : authorizes
+    PROVISIONING_INTEGRATIONS ||--o{ PROVISIONED_WORKSPACES : namespaces
+    WORKSPACES ||--o| PROVISIONED_WORKSPACES : maps
     USERS ||--o{ WORKSPACE_MEMBERSHIPS : belongs
-    WORKSPACES ||--|{ WORKSPACE_MEMBERSHIPS : contains
+    WORKSPACES ||--o{ WORKSPACE_MEMBERSHIPS : contains
     USERS {
         uuid id PK
         text issuer
@@ -22,6 +26,7 @@ erDiagram
         text type
         text status
         uuid owner_user_id FK
+        uuid owner_integration_id FK
         timestamptz created_at
         timestamptz updated_at
     }
@@ -35,10 +40,13 @@ erDiagram
     }
 ```
 
-A personal workspace has one permanent owner. An organization has one owner
-and may have Admin, Editor, or Viewer members. Transferring ownership
-promotes an active existing member and moves the former owner to Admin in
-one transaction. The database reserves archived status for future use.
+A personal workspace has one permanent human owner. An organization has
+exactly one human or integration owner and may have Admin, Editor, or
+Viewer members. Transferring human ownership promotes an active existing
+member and moves the former owner to Admin in one transaction.
+Integration-owned workspaces have a fixed owner and can have an initial
+human Admin. See the [provisioning API](../api/provisioning.md).
+The database reserves archived status for future use.
 Existing members can read archived data, and mutations require active status.
 
 ## HTTP API

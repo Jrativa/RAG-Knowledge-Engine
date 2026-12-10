@@ -58,3 +58,6 @@ starts at Phase 1.1 and upgrades through workspace migration 0003.
 Run `make integration-service-accounts` for Phase 1.4. The disposable
 database starts at migration 0004 and verifies the upgrade, machine
 authentication, account and key isolation, revocation, and concurrency.
+
+Run `make integration-provisioning` for the disposable PostgreSQL
+provisioning suite, including namespace isolation and replay races.

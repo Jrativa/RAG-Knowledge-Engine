@@ -43,9 +43,22 @@ def database(disposable_database: DisposableDatabase) -> DisposableDatabase:
     disposable_database.upgrade("0004")
     actor = add_human(disposable_database.owner, "preexisting-service-test-owner")
     workspaces = Workspaces(disposable_database.runtime)
-    baseline = workspaces.create(actor, "Existing workspace", "organization")
+    with workspace_transaction(disposable_database.runtime, actor) as conn:
+        baseline = conn.scalar(
+            text("""
+                SELECT id FROM knowledge_engine.create_owned_workspace(
+                    'Existing workspace', 'organization'
+                )
+            """)
+        )
+    assert isinstance(baseline, UUID)
     disposable_database.upgrade("head")
-    assert workspaces.get(actor, baseline.id) == baseline
+    stored = workspaces.get(actor, baseline)
+    assert (stored.id, stored.name, stored.owner_user_id) == (
+        baseline,
+        "Existing workspace",
+        actor,
+    )
     return disposable_database
 
 

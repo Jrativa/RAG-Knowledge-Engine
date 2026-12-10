@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
@@ -15,9 +15,12 @@ class Workspace:
     name: str
     type: WorkspaceType
     status: WorkspaceStatus
-    owner_user_id: UUID
+    owner_user_id: UUID | None
     created_at: datetime
     updated_at: datetime
+    owner_integration_id: UUID | None = field(
+        default=None, metadata={"exclude_if": lambda value: value is None}
+    )
 
 
 @dataclass(frozen=True, slots=True)
