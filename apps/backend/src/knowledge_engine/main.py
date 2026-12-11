@@ -25,8 +25,10 @@ from knowledge_engine.retrieval.providers import (
     LocalCrossEncoder,
     LocalQueryEncoder,
     QueryEncoder,
+    QueryRewriter,
     Reranker,
 )
+from knowledge_engine.retrieval.rewrite import OllamaQueryRewriter, RewriteSettings
 from knowledge_engine.retrieval.routes import create_retrieval_router
 from knowledge_engine.service_accounts.routes import create_service_account_router
 from knowledge_engine.workspaces.routes import create_workspace_router
@@ -45,6 +47,7 @@ def create_app(
     query_encoder: QueryEncoder | None = None,
     reranker: Reranker | None = None,
     generator: Generator | None = None,
+    query_rewriter: QueryRewriter | None = None,
 ) -> FastAPI:
     settings = Settings()
     configure_logging(settings.log_level)
@@ -83,6 +86,10 @@ def create_app(
         generation_settings = GenerationSettings()
         if generation_settings.ollama_url and generation_settings.ollama_model:
             generator = OllamaGenerator(generation_settings)
+    if query_rewriter is None:
+        rewrite_settings = RewriteSettings()
+        if rewrite_settings.ollama_url and rewrite_settings.ollama_model:
+            query_rewriter = OllamaQueryRewriter(rewrite_settings)
     app.include_router(
         create_retrieval_router(
             engine,
@@ -90,6 +97,7 @@ def create_app(
             query_encoder or LocalQueryEncoder(),
             reranker,
             generator,
+            query_rewriter,
         )
     )
 

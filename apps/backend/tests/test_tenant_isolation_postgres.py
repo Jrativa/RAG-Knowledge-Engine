@@ -427,6 +427,7 @@ _INGESTION_INTERNAL_FUNCTIONS = {
 }
 _SCOPE_FUNCTIONS = {
     "dense_search",
+    "lexical_search",
     *_INGESTION_RUNTIME_FUNCTIONS,
     "create_knowledge_base",
     "publish_indexing_profile",
@@ -633,7 +634,14 @@ def test_effective_runtime_privileges_and_function_boundary(
             ("service_account_keys", "revoked_at", "UPDATE"),
             *{
                 ("knowledge_bases", col, "UPDATE")
-                for col in ("name", "description", "retrieval_top_k", "ranking_mode")
+                for col in (
+                    "name",
+                    "description",
+                    "retrieval_top_k",
+                    "ranking_mode",
+                    "retrieval_strategy",
+                    "query_rewrite",
+                )
             },
         }
 

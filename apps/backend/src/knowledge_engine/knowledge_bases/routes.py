@@ -23,8 +23,10 @@ from knowledge_engine.knowledge_bases.models import (
     IndexingConfig,
     IndexingProfile,
     KnowledgeBase,
+    QueryRewrite,
     RankingMode,
     RetrievalConfig,
+    RetrievalStrategy,
 )
 from knowledge_engine.knowledge_bases.repository import KnowledgeBases
 from knowledge_engine.workspaces.routes import (
@@ -81,6 +83,8 @@ class RetrievalSettings(BaseModel):
 
     top_k: Annotated[int, Field(strict=True, ge=1, le=100)]
     ranking_mode: RankingMode | None = None
+    strategy: RetrievalStrategy | None = None
+    query_rewrite: QueryRewrite | None = None
 
 
 class CreateKnowledgeBase(BaseModel):
@@ -155,6 +159,8 @@ def create_knowledge_base_router(
             RetrievalConfig(
                 request.retrieval_config.top_k,
                 request.retrieval_config.ranking_mode or "dense",
+                request.retrieval_config.strategy or "dense",
+                request.retrieval_config.query_rewrite or "none",
             ),
         )
 
@@ -240,6 +246,8 @@ def create_knowledge_base_router(
             kb_id,
             request.top_k,
             request.ranking_mode,
+            request.strategy,
+            request.query_rewrite,
         )
 
     @router.get("/{kb_id}/indexing-config")

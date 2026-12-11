@@ -1,4 +1,4 @@
-# Dense retrieval and optional reranking
+# Retrieval strategies and optional reranking
 
 Run the retrieval overlay with your usual Compose configuration. Include
 the ingestion and SeaweedFS overlays if you also want to ingest locally.
@@ -73,5 +73,56 @@ One local CPU run over the six queries produced the following results.
 Reranking moved one relevant passage from first to second on this dataset.
 Dense ranking remains the default.
 
-See the [retrieval API](../api/retrieval.md) and
-[retrieval decision](../adr/0009-dense-retrieval-and-reranking.md).
+## Compare dense and hybrid search
+
+`dense` uses the pinned encoder and exact cosine distance. `lexical` uses
+PostgreSQL full-text search with `simple` tokenization and cover-density
+ranking (`ts_rank_cd`). Plain-text query terms are combined with AND. Lexical
+search runs without embedding model dependencies. `hybrid` reads both legs
+from one PostgreSQL statement snapshot, then sums `1 / (60 + rank)` for each
+leg where a chunk appears. Each hybrid leg returns at most
+`min(100, 4 * top_k)` candidates, and the fused candidate pool has the same
+cap. A match below the dense similarity threshold can still appear through
+the lexical leg. Optional cross-encoder reranking runs after fusion.
+
+Both legs enforce workspace membership, metadata filters, deletion state,
+and the current successful ingestion generation. Migration 0010 creates
+the full-text index over existing content, and PostgreSQL maintains it when
+chunks change. The transactional index build can block ingestion writes.
+Schedule a maintenance window for large databases.
+
+Set `KE_REWRITE_OLLAMA_URL` and `KE_REWRITE_OLLAMA_MODEL` to enable the
+optional question rewriter. Choose `query_rewrite=ollama` on a request or in
+the KB retrieval settings. The rewriter gets only the question. If the
+provider fails or returns invalid output, the API returns HTTP 503.
+Lexical retrieval with rewriting and reranking disabled needs only the
+backend and PostgreSQL, plus already indexed documents.
+
+Use the same labeled corpus and queries to compare baseline dense retrieval
+with hybrid retrieval. The benchmark runs the actual workspace-scoped
+PostgreSQL search with the pinned CPU embedding model.
+
+```sh
+make benchmark-retrieval
+```
+
+This target provisions a disposable Docker database. The embedding model
+must be available from Hugging Face or in the local model cache. The report
+includes ranked results, one-based relevance ranks, candidate counts,
+Recall@3, MRR@3, and warm p50/p95 timings. Timing includes query encoding,
+PostgreSQL, and fusion. The six synthetic queries provide a smoke comparison
+and do not measure generation or predict production ranking quality.
+
+One local CPU run produced these results.
+
+| Strategy | Recall@3 | MRR@3 | p50 | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Dense | 1.000 | 1.000 | 28.14 ms | 35.61 ms |
+| Hybrid | 1.000 | 1.000 | 33.15 ms | 38.85 ms |
+
+Both strategies ranked the labeled chunk first for each query. Hybrid
+added latency in this run, and this small corpus showed no ranking gain.
+
+See the [retrieval API](../api/retrieval.md),
+[dense retrieval ADR](../adr/0009-dense-retrieval-and-reranking.md), and
+[hybrid retrieval ADR](../adr/0010-lexical-and-hybrid-retrieval.md).

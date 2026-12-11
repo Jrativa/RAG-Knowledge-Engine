@@ -46,6 +46,13 @@ class QueryEncoder(Protocol):
     def encode(self, query: str) -> Sequence[float]: ...
 
 
+class QueryRewriter(Protocol):
+    @property
+    def model(self) -> str: ...
+
+    def rewrite(self, query: str) -> str: ...
+
+
 class Reranker(Protocol):
     @property
     def identity(self) -> ModelIdentity: ...

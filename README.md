@@ -49,6 +49,10 @@ Phase 4 adds independent dense retrieval, optional cross-encoder reranking,
 and grounded answer generation. See the [retrieval API](docs/api/retrieval.md)
 and [local retrieval setup](docs/architecture/retrieval.md).
 
+Phase 5 adds PostgreSQL full-text retrieval, hybrid fusion, and optional
+query rewriting. The [retrieval guide](docs/architecture/retrieval.md)
+explains configuration and the `make benchmark-retrieval` comparison.
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

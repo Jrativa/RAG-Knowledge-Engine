@@ -22,7 +22,11 @@ from knowledge_engine.generation.service import (
 )
 from knowledge_engine.identity.principal import Principal
 from knowledge_engine.identity.routes import AUTH_RESPONSES, PrincipalAuthenticator
-from knowledge_engine.knowledge_bases.models import RankingMode
+from knowledge_engine.knowledge_bases.models import (
+    QueryRewrite,
+    RankingMode,
+    RetrievalStrategy,
+)
 from knowledge_engine.knowledge_bases.repository import KnowledgeBases
 from knowledge_engine.retrieval.models import (
     MetadataFilters,
@@ -31,8 +35,8 @@ from knowledge_engine.retrieval.models import (
     RetrievalUnavailable,
     UnsupportedQueryModel,
 )
-from knowledge_engine.retrieval.providers import QueryEncoder, Reranker
-from knowledge_engine.retrieval.repository import DenseSearch
+from knowledge_engine.retrieval.providers import QueryEncoder, QueryRewriter, Reranker
+from knowledge_engine.retrieval.repository import CandidateSearch
 from knowledge_engine.retrieval.service import Retrieval
 from knowledge_engine.workspaces.routes import (
     WorkspaceRoute,
@@ -80,6 +84,8 @@ class RetrievalRequest(BaseModel):
     filters: FiltersInput = Field(default_factory=FiltersInput)
     top_k: Annotated[int, Field(strict=True, ge=1, le=100)] | None = None
     ranking_mode: RankingMode | None = None
+    strategy: RetrievalStrategy | None = None
+    query_rewrite: QueryRewrite | None = None
 
 
 def create_retrieval_router(
@@ -88,9 +94,10 @@ def create_retrieval_router(
     encoder: QueryEncoder,
     reranker: Reranker | None,
     generator: Generator | None,
+    rewriter: QueryRewriter | None = None,
 ) -> APIRouter:
     bases = KnowledgeBases(engine)
-    retrieval = Retrieval(bases, DenseSearch(engine), encoder, reranker)
+    retrieval = Retrieval(bases, CandidateSearch(engine), encoder, reranker, rewriter)
     router = APIRouter(
         prefix="/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}",
         tags=["retrieval"],
@@ -110,11 +117,11 @@ def create_retrieval_router(
                 request.filters.filters(),
                 request.top_k,
                 request.ranking_mode,
+                request.strategy,
+                request.query_rewrite,
             )
         except QueryExceedsTokenWindow:
-            raise HTTPException(
-                422, "Query exceeds the embedding token limit"
-            ) from None
+            raise HTTPException(422, "Query exceeds the model token limit") from None
         except UnsupportedQueryModel:
             raise HTTPException(
                 422, "The active indexing profile has no query encoder"

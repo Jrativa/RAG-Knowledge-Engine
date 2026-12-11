@@ -10,6 +10,12 @@ environment_file="$scratch/compose.env"
 touch "$environment_file"
 
 marker="${1:-identity_integration}"
+uv_options=()
+pytest_options=()
+if [[ "$marker" == retrieval_benchmark ]]; then
+  uv_options+=(--group embeddings)
+  pytest_options+=(-s)
+fi
 compose=(docker compose --project-name "$project" --env-file "$environment_file"
   -f compose.yaml -f infra/postgres/compose.identity-test.yaml)
 
@@ -56,5 +62,5 @@ fi
     KE_DB_NAME="$KE_IDENTITY_TEST_DATABASE" KE_DB_USER=ke_runtime \
     KE_DB_PASSWORD="$KE_RUNTIME_PASSWORD" \
     KE_TEST_MIGRATION_PASSWORD="$KE_MIGRATION_PASSWORD" \
-    uv run --locked --no-env-file pytest -m "$marker"
+    uv run --locked --no-env-file "${uv_options[@]}" pytest -m "$marker" "${pytest_options[@]}"
 )

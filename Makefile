@@ -1,4 +1,4 @@
-.PHONY: sync check integration integration-identity integration-workspaces integration-service-accounts integration-provisioning integration-isolation integration-knowledge-bases integration-ingestion integration-retrieval
+.PHONY: sync check integration integration-identity integration-workspaces integration-service-accounts integration-provisioning integration-isolation integration-knowledge-bases integration-ingestion integration-retrieval benchmark-retrieval
 
 sync:
 	cd apps/backend && uv sync --locked
@@ -10,7 +10,7 @@ check: sync
 	cd apps/backend && uv run --locked pytest -m 'not integration'
 
 integration: sync
-	cd apps/backend && uv --quiet run --locked $(if $(wildcard .env),--env-file ../../.env) pytest -m 'integration and not identity_integration and not workspace_integration and not service_integration and not provisioning_integration and not isolation_integration and not knowledge_base_integration and not ingestion_integration and not retrieval_integration'
+	cd apps/backend && uv --quiet run --locked $(if $(wildcard .env),--env-file ../../.env) pytest -m 'integration and not identity_integration and not workspace_integration and not service_integration and not provisioning_integration and not isolation_integration and not knowledge_base_integration and not ingestion_integration and not retrieval_integration and not retrieval_benchmark'
 
 integration-identity: sync
 	bash infra/postgres/test-identity.sh
@@ -35,3 +35,6 @@ integration-ingestion: sync
 
 integration-retrieval: sync
 	bash infra/postgres/test-identity.sh retrieval_integration
+
+benchmark-retrieval:
+	bash infra/postgres/test-identity.sh retrieval_benchmark

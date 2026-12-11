@@ -13,8 +13,32 @@ from knowledge_engine.retrieval.models import (
 from knowledge_engine.workspaces.models import WorkspaceConflict, WorkspaceNotFound
 from knowledge_engine.workspaces.repository import workspace_transaction
 
+_FILTER_ARGS = (
+    "CAST(:documents AS uuid[]), :media, :created_from, :created_before, :limit"
+)
+_DENSE = (
+    "SELECT d.*, NULL::double precision AS lexical_score "
+    "FROM knowledge_engine.dense_search("
+    ":workspace, :kb, :model, :revision, :dimensions, CAST(:vector AS public.vector), "
+    f"{_FILTER_ARGS}) AS d"
+)
+_LEXICAL = (
+    "SELECT l.document_id, l.generation_id, l.indexing_version, l.ordinal, "
+    "l.filename, l.content_type, l.content, NULL::double precision AS dense_score, "
+    "l.lexical_score FROM knowledge_engine.lexical_search("
+    f":workspace, :kb, :query, {_FILTER_ARGS}) AS l"
+)
+_DENSE_ORDER = " ORDER BY dense_score DESC, document_id, generation_id, ordinal"
+_LEXICAL_ORDER = " ORDER BY lexical_score DESC, document_id, generation_id, ordinal"
+# Both functions are STABLE and share the statement snapshot and workspace context.
+_HYBRID = (
+    f"{_DENSE} UNION ALL {_LEXICAL} "
+    "ORDER BY dense_score DESC NULLS LAST, lexical_score DESC NULLS LAST, "
+    "document_id, generation_id, ordinal"
+)
 
-class DenseSearch:
+
+class CandidateSearch:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
 
@@ -23,36 +47,46 @@ class DenseSearch:
         actor: UUID,
         workspace: UUID,
         kb: UUID,
-        model: ModelIdentity,
-        vector: list[float],
         filters: MetadataFilters,
         limit: int,
+        *,
+        dense: tuple[ModelIdentity, list[float]] | None = None,
+        lexical: str | None = None,
     ) -> list[SearchHit]:
+        params: dict[str, object] = {
+            "workspace": workspace,
+            "kb": kb,
+            "documents": list(filters.document_ids)
+            if filters.document_ids is not None
+            else None,
+            "media": filters.content_type,
+            "created_from": filters.created_from,
+            "created_before": filters.created_before,
+            "limit": limit,
+        }
+        if dense is not None:
+            model, vector = dense
+            params.update(
+                model=model.id,
+                revision=model.revision,
+                dimensions=model.dimensions,
+                vector=json.dumps(vector, allow_nan=False),
+            )
+        if lexical is not None:
+            params["query"] = lexical
+
+        if dense is not None and lexical is not None:
+            statement = _HYBRID
+        elif lexical is not None:
+            statement = _LEXICAL + _LEXICAL_ORDER
+        elif dense is not None:
+            statement = _DENSE + _DENSE_ORDER
+        else:
+            raise ValueError("At least one candidate source is required")
+
         with workspace_transaction(self.engine, actor, workspace) as connection:
             try:
-                rows = connection.execute(
-                    text(
-                        "SELECT * FROM knowledge_engine.dense_search("
-                        ":workspace, :kb, :model, :revision, :dimensions, "
-                        "CAST(:vector AS public.vector), CAST(:documents AS uuid[]), "
-                        ":media, :created_from, :created_before, :limit)"
-                    ),
-                    {
-                        "workspace": workspace,
-                        "kb": kb,
-                        "model": model.id,
-                        "revision": model.revision,
-                        "dimensions": model.dimensions,
-                        "vector": json.dumps(vector, allow_nan=False),
-                        "documents": list(filters.document_ids)
-                        if filters.document_ids is not None
-                        else None,
-                        "media": filters.content_type,
-                        "created_from": filters.created_from,
-                        "created_before": filters.created_before,
-                        "limit": limit,
-                    },
-                )
+                rows = connection.execute(text(statement), params)
                 return [
                     SearchHit(
                         citation=Citation(
@@ -66,6 +100,7 @@ class DenseSearch:
                         ),
                         content=row.content,
                         dense_score=row.dense_score,
+                        lexical_score=row.lexical_score,
                     )
                     for row in rows
                 ]

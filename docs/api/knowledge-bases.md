@@ -22,7 +22,7 @@ Paths start at `/v1/workspaces/{workspace_id}/knowledge-bases`.
 | `PATCH /{kb_id}` | At least one of `name` or `description` | 200 knowledge base |
 | `DELETE /{kb_id}` | | 204 |
 | `GET /{kb_id}/retrieval-config` | | 200 retrieval settings |
-| `PUT /{kb_id}/retrieval-config` | `top_k` and optional `ranking_mode` | 200 retrieval settings |
+| `PUT /{kb_id}/retrieval-config` | `top_k`, optional `ranking_mode`, `strategy`, and `query_rewrite` | 200 retrieval settings |
 | `GET /{kb_id}/indexing-config` | | 200 current indexing profile |
 | `PUT /{kb_id}/indexing-config` | `expected_version` and complete indexing settings | 200 new indexing profile |
 | `GET /{kb_id}/indexing-profiles` | Optional `limit` and integer `after` | 200 profile page |
@@ -86,3 +86,8 @@ fields return 422.
 Deleting an empty knowledge base permanently deletes its indexing profile
 history in the same transaction. The API returns 409 while any document or
 pending document cleanup still belongs to the knowledge base.
+
+Retrieval strategy (`dense`, `lexical`, or `hybrid`), reranking mode, and
+query rewriting (`none` or `ollama`) are independent. Defaults are dense
+retrieval, dense ranking mode, and no rewrite. Updating only `top_k`
+preserves all three selections. Each request can override them.

@@ -244,6 +244,8 @@ def test_separate_configuration_validation_history_and_deletion(
     assert api.get(f"{url}/retrieval-config", headers=owner).json() == {
         "top_k": 10,
         "ranking_mode": "dense",
+        "strategy": "dense",
+        "query_rewrite": "none",
     }
     original = api.get(f"{url}/indexing-config", headers=owner).json()
     assert original["version"] == 1 and original["config"] == _INDEX
@@ -273,7 +275,12 @@ def test_separate_configuration_validation_history_and_deletion(
     )
     assert api.put(
         f"{url}/retrieval-config", headers=owner, json={"top_k": 20}
-    ).json() == {"top_k": 20, "ranking_mode": "dense"}
+    ).json() == {
+        "top_k": 20,
+        "ranking_mode": "dense",
+        "strategy": "dense",
+        "query_rewrite": "none",
+    }
     assert api.get(f"{url}/indexing-config", headers=owner).json() == original
     next_version = {
         **_INDEX,
@@ -294,6 +301,8 @@ def test_separate_configuration_validation_history_and_deletion(
     assert api.get(f"{url}/retrieval-config", headers=owner).json() == {
         "top_k": 20,
         "ranking_mode": "dense",
+        "strategy": "dense",
+        "query_rewrite": "none",
     }
     assert api.get(f"{url}/indexing-profiles/1", headers=owner).json() == original
     first_version_page = api.get(

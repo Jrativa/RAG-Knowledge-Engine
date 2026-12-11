@@ -50,7 +50,7 @@ jobs:
         run: make integration-knowledge-bases
       - name: Exercise document ingestion with PostgreSQL, S3, and Redis
         run: make integration-ingestion
-      - name: Verify dense retrieval and generation boundaries
+      - name: Verify dense, lexical, hybrid, and generation boundaries
         run: make integration-retrieval
       - name: Stop Compose stack
         if: always() && hashFiles('.env') != ''

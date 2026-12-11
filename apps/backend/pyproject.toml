@@ -63,6 +63,7 @@ markers = [
     "provisioning_integration: writes only to a disposable provisioning test database",
     "isolation_integration: writes only to a disposable tenant isolation test database",
     "ingestion_integration: uses disposable PostgreSQL, private S3, and Redis",
-    "retrieval_integration: isolates dense retrieval in disposable PostgreSQL",
+    "retrieval_integration: isolates retrieval in disposable PostgreSQL",
+    "retrieval_benchmark: compares dense and hybrid with real pinned embeddings",
     "knowledge_base_integration: writes only to a disposable knowledge base test database",
 ]

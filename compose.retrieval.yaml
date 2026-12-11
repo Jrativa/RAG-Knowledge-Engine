@@ -10,6 +10,8 @@ services:
       KE_RERANKER_ENABLED: ${KE_RERANKER_ENABLED:-false}
       KE_GENERATION_OLLAMA_URL: ${KE_GENERATION_OLLAMA_URL:-}
       KE_GENERATION_OLLAMA_MODEL: ${KE_GENERATION_OLLAMA_MODEL:-}
+      KE_REWRITE_OLLAMA_URL: ${KE_REWRITE_OLLAMA_URL:-}
+      KE_REWRITE_OLLAMA_MODEL: ${KE_REWRITE_OLLAMA_MODEL:-}
     volumes:
       - retrieval-models:/home/knowledge-engine/.cache/huggingface
 

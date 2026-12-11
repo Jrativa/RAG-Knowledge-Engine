@@ -4,6 +4,8 @@ from typing import Literal
 from uuid import UUID
 
 type RankingMode = Literal["dense", "reranked"]
+type RetrievalStrategy = Literal["dense", "lexical", "hybrid"]
+type QueryRewrite = Literal["none", "ollama"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +23,8 @@ class KnowledgeBase:
 class RetrievalConfig:
     top_k: int
     ranking_mode: RankingMode = "dense"
+    strategy: RetrievalStrategy = "dense"
+    query_rewrite: QueryRewrite = "none"
 
 
 @dataclass(frozen=True, slots=True)

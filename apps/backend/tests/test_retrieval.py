@@ -1,5 +1,5 @@
 from collections.abc import Sequence
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -10,7 +10,7 @@ from knowledge_engine.retrieval.models import (
     RetrievalUnavailable,
     SearchHit,
 )
-from knowledge_engine.retrieval.service import _rerank
+from knowledge_engine.retrieval.service import _fuse, _rerank
 
 
 class Tokenizer:
@@ -75,3 +75,31 @@ def test_reranker_rejects_bad_output(invalid: list[float]) -> None:
     hit = SearchHit(Citation("id", uuid4(), uuid4(), 1, 0, "f", "text/plain"), "t", 0.5)
     with pytest.raises(RetrievalUnavailable):
         _rerank(Scores(invalid), "query", [hit])
+
+
+def test_rrf_deduplicates_both_legs_and_breaks_single_leg_ties_by_source() -> None:
+    generation = uuid4()
+
+    def citation(number: int) -> Citation:
+        return Citation(
+            str(number), UUID(int=number), generation, 1, 0, "f", "text/plain"
+        )
+
+    shared = citation(3)
+    hits = _fuse(
+        [
+            SearchHit(citation(2), "dense only", 0.8, dense_rank=1),
+            SearchHit(shared, "shared", 0.7, dense_rank=2),
+        ],
+        [
+            SearchHit(
+                citation(1), "lexical only", None, lexical_score=2, lexical_rank=1
+            ),
+            SearchHit(shared, "shared", None, lexical_score=1, lexical_rank=2),
+        ],
+    )
+    assert [hit.citation.id for hit in hits] == ["3", "1", "2"]
+    assert hits[0].dense_score == 0.7
+    assert hits[0].lexical_score == 1
+    assert hits[0].fusion_score == pytest.approx(2 / 62)
+    assert hits[1].fusion_score == hits[2].fusion_score == pytest.approx(1 / 61)

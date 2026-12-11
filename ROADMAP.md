@@ -13,7 +13,7 @@ remain optional.
 | 2 | Knowledge Base Management | Knowledge base CRUD, workspace authorization, separate indexing and retrieval configuration, and versioned indexing profiles |
 | 3 | Document Ingestion | S3-compatible object storage, PDF and TXT upload and parsing, normalization, chunking, embeddings, Redis and Celery, job status, retries, idempotency, deletion, and reindexing |
 | 4 | Basic RAG | Dense pgvector retrieval, metadata filters, optional local cross-encoder reranking, and separate grounded generation with citations and abstention |
-| 5 | Advanced Retrieval | PostgreSQL Full-Text Search, hybrid retrieval, reciprocal rank fusion, query rewriting, and additional strategies and providers |
+| 5 | Advanced Retrieval | PostgreSQL Full-Text Search, hybrid retrieval, reciprocal rank fusion, query rewriting, and configurable retrieval strategies |
 | 6 | Evaluation Engine | Versioned datasets and configurations, separate retrieval and generation metrics, latency and cost, reproducible benchmarks, and report export |
 | 7 | Administrative Frontend | Optional Next.js dashboard for workspaces, members, knowledge bases, documents, configurations, credentials, retrieval comparisons, and evaluations |
 | 8 | Open-Source Release | Production images, secure deployment guide, quickstart, SaaS examples, Python client, versioned OpenAPI contract, and v0.1.0 |
@@ -38,3 +38,7 @@ reindexing, and durable source cleanup. See the [ingestion architecture](docs/ar
 Phase 4 adds exact pgvector retrieval, metadata filters, optional local
 cross-encoder reranking, and grounded answers with citations. See the
 [retrieval architecture](docs/architecture/retrieval.md).
+
+Phase 5 adds PostgreSQL full-text retrieval, hybrid reciprocal rank fusion,
+and optional Ollama query rewriting. Use `make benchmark-retrieval` to
+compare dense and hybrid retrieval on the same labeled PostgreSQL corpus.

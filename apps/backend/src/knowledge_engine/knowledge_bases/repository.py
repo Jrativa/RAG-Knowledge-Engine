@@ -12,8 +12,10 @@ from knowledge_engine.knowledge_bases.models import (
     IndexingConfig,
     IndexingProfile,
     KnowledgeBase,
+    QueryRewrite,
     RankingMode,
     RetrievalConfig,
+    RetrievalStrategy,
 )
 from knowledge_engine.workspaces.authorization import Permission
 from knowledge_engine.workspaces.models import (
@@ -158,16 +160,19 @@ class KnowledgeBases:
                     **_version_params(indexing),
                 },
             )
-            if retrieval.ranking_mode != "dense":
+            if retrieval != RetrievalConfig(retrieval.top_k):
                 conn.execute(
                     text(
                         "UPDATE knowledge_engine.knowledge_bases "
-                        f"SET ranking_mode = :mode {_KB_SCOPE}"
+                        "SET ranking_mode = :mode, retrieval_strategy = :strategy, "
+                        f"query_rewrite = :rewrite {_KB_SCOPE}"
                     ),
                     {
                         "workspace": workspace,
                         "kb": kb_id,
                         "mode": retrieval.ranking_mode,
+                        "strategy": retrieval.strategy,
+                        "rewrite": retrieval.query_rewrite,
                     },
                 )
             return _get_kb(conn, workspace, kb_id)
@@ -261,7 +266,8 @@ class KnowledgeBases:
         with self._item(actor, workspace, kb_id) as (conn, _):
             row = conn.execute(
                 text(
-                    "SELECT retrieval_top_k, ranking_mode "
+                    "SELECT retrieval_top_k, ranking_mode, retrieval_strategy, "
+                    "query_rewrite "
                     f"FROM knowledge_engine.knowledge_bases {_KB_SCOPE}"
                 ),
                 {"workspace": workspace, "kb": kb_id},
@@ -277,6 +283,8 @@ class KnowledgeBases:
         kb_id: UUID,
         top_k: int,
         ranking_mode: RankingMode | None = None,
+        strategy: RetrievalStrategy | None = None,
+        query_rewrite: QueryRewrite | None = None,
     ) -> RetrievalConfig:
         with self._item(actor, workspace, kb_id, Permission.KNOWLEDGE_BASES_UPDATE) as (
             conn,
@@ -286,14 +294,19 @@ class KnowledgeBases:
                 text(
                     "UPDATE knowledge_engine.knowledge_bases "
                     "SET retrieval_top_k = :top_k, "
-                    "ranking_mode = coalesce(:mode, ranking_mode) "
-                    f"{_KB_SCOPE} RETURNING retrieval_top_k, ranking_mode"
+                    "ranking_mode = coalesce(:mode, ranking_mode), "
+                    "retrieval_strategy = coalesce(:strategy, retrieval_strategy), "
+                    "query_rewrite = coalesce(:rewrite, query_rewrite) "
+                    f"{_KB_SCOPE} RETURNING retrieval_top_k, ranking_mode, "
+                    "retrieval_strategy, query_rewrite"
                 ),
                 {
                     "workspace": workspace,
                     "kb": kb_id,
                     "top_k": top_k,
                     "mode": ranking_mode,
+                    "strategy": strategy,
+                    "rewrite": query_rewrite,
                 },
             ).one_or_none()
             if row is None:
