@@ -48,6 +48,8 @@ jobs:
         run: make integration-isolation
       - name: Exercise knowledge bases in a disposable database
         run: make integration-knowledge-bases
+      - name: Exercise document ingestion with PostgreSQL, S3, and Redis
+        run: make integration-ingestion
       - name: Stop Compose stack
         if: always() && hashFiles('.env') != ''
         run: docker compose down --volumes

@@ -222,13 +222,20 @@ class KnowledgeBases:
             conn,
             _,
         ):
-            deleted = conn.scalar(
-                text(
-                    "DELETE FROM knowledge_engine.knowledge_bases "
-                    f"{_KB_SCOPE} RETURNING id"
-                ),
-                {"workspace": workspace, "kb": kb_id},
-            )
+            try:
+                deleted = conn.scalar(
+                    text(
+                        "DELETE FROM knowledge_engine.knowledge_bases "
+                        f"{_KB_SCOPE} RETURNING id"
+                    ),
+                    {"workspace": workspace, "kb": kb_id},
+                )
+            except DBAPIError as error:
+                if getattr(error.orig, "sqlstate", None) == "23503":
+                    raise WorkspaceConflict(
+                        "Delete and process cleanup for the documents first"
+                    ) from None
+                raise
             if deleted is None:
                 raise WorkspaceNotFound("Knowledge base not found")
 

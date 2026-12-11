@@ -38,3 +38,12 @@ Create separate database passwords for bootstrapping, migrations, and
 runtime use. Keep `.env` out of version control. See the
 [database ADR](docs/adr/0001-backend-database-foundation.md) for the role
 privileges and planned tenant isolation model.
+
+
+Ingestion treats PDF and TXT uploads as untrusted input. Keep source buckets
+private and restrict the Redis network and credential to ingestion processes.
+The worker database credential can claim and finish jobs across workspaces
+through the queue functions. Keep it private to those worker processes and
+separate from the API and migration credentials. PostgreSQL logging should
+omit bind parameters and error details for ingestion writes to protect
+document text. See the [ingestion design](docs/adr/0008-document-ingestion.md).

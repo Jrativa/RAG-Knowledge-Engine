@@ -41,6 +41,10 @@ settings, and immutable indexing profile history. See the
 Phase 1.6 verifies tenant isolation across human, service, and provisioning
 requests. See the [disposable PostgreSQL suite](docs/security/tenant-isolation.md).
 
+Phase 3 adds workspace-scoped PDF and TXT ingestion with private object storage,
+durable indexing jobs and explicit reindexing. See the [documents API](docs/api/documents.md)
+and [local ingestion setup](docs/architecture/document-ingestion.md).
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

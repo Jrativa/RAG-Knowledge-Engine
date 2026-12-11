@@ -31,3 +31,6 @@ PostgreSQL boundaries, including pooled connection cleanup.
 Phase 2 adds workspace-scoped knowledge base CRUD, separate retrieval
 settings, and versioned indexing profiles. Document ingestion, indexing,
 embeddings, and retrieval execution remain later milestones.
+
+Phase 3 adds PDF and TXT ingestion, scoped job status, version-pinned embeddings,
+reindexing, and durable source cleanup. See the [ingestion architecture](docs/architecture/document-ingestion.md).

@@ -396,6 +396,10 @@ def test_provisioning_namespaces_and_bootstrap_key_lifecycles_are_independent(
 
 
 _RLS_TABLES = {
+    "documents",
+    "ingestion_jobs",
+    "document_chunks",
+    "ingestion_outbox",
     "knowledge_bases",
     "knowledge_base_indexing_profiles",
     "workspaces",
@@ -406,7 +410,23 @@ _RLS_TABLES = {
     "provisioning_credentials",
     "provisioned_workspaces",
 }
+_INGESTION_RUNTIME_FUNCTIONS = {
+    "ingestion_upload_replay",
+    "ingestion_reserve",
+    "ingestion_reindex_replay",
+    "ingestion_queue",
+    "ingestion_delete",
+}
+_INGESTION_INTERNAL_FUNCTIONS = {
+    "ingestion_require_write",
+    "ingestion_tombstone",
+    "ingestion_dispatch",
+    "ingestion_dispatch_ack",
+    "ingestion_claim",
+    "ingestion_finish",
+}
 _SCOPE_FUNCTIONS = {
+    *_INGESTION_RUNTIME_FUNCTIONS,
     "create_knowledge_base",
     "publish_indexing_profile",
     "resolve_human_user",
@@ -522,8 +542,47 @@ def test_effective_runtime_privileges_and_function_boundary(
             "service_account_keys",
             "knowledge_bases",
             "knowledge_base_indexing_profiles",
+            "documents",
+            "ingestion_jobs",
         }
         assert not {table for table, _, _ in columns} & (protected | {"users"})
+        assert {
+            (table, col)
+            for table, col, privilege in columns
+            if table in {"documents", "ingestion_jobs"} and privilege == "SELECT"
+        } == {
+            *(
+                ("documents", col)
+                for col in (
+                    "id",
+                    "workspace_id",
+                    "knowledge_base_id",
+                    "filename",
+                    "content_type",
+                    "byte_size",
+                    "state",
+                    "current_generation",
+                    "created_at",
+                    "updated_at",
+                )
+            ),
+            *(
+                ("ingestion_jobs", col)
+                for col in (
+                    "id",
+                    "workspace_id",
+                    "knowledge_base_id",
+                    "document_id",
+                    "indexing_version",
+                    "kind",
+                    "status",
+                    "attempts",
+                    "error_code",
+                    "created_at",
+                    "updated_at",
+                )
+            ),
+        }
         key_metadata = {
             "id",
             "workspace_id",
@@ -597,7 +656,7 @@ def test_effective_runtime_privileges_and_function_boundary(
             _RUNTIME_FUNCTIONS
         )
         assert sorted(row.proname for row in functions if row.prosecdef) == sorted(
-            _SCOPE_FUNCTIONS
+            _SCOPE_FUNCTIONS | _INGESTION_INTERNAL_FUNCTIONS
         )
         for row in functions:
             assert (row.owner, row.proconfig, row.public) == (

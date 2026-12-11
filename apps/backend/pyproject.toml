@@ -4,6 +4,10 @@ version = "0.0.1"
 description = "Self-hosted, API-first knowledge infrastructure"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "boto3==1.44.22",
+    "celery[redis]==5.5.3",
+    "pypdf==6.4.0",
+    "python-multipart==0.0.34",
     "alembic==1.20.1",
     "fastapi==0.165.0",
     "httpx==0.29.0",
@@ -16,6 +20,7 @@ dependencies = [
 ]
 
 [dependency-groups]
+embeddings = ["sentence-transformers==5.1.2", "torch==2.9.1"]
 dev = [
     "mypy==2.4.1",
     "pytest==9.2.0",
@@ -24,6 +29,14 @@ dev = [
 
 [tool.uv]
 package = true
+
+[tool.uv.sources]
+torch = {index = "pytorch-cpu"}
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["uv_build==0.11.16"]
@@ -49,5 +62,6 @@ markers = [
     "service_integration: writes only to a disposable service account test database",
     "provisioning_integration: writes only to a disposable provisioning test database",
     "isolation_integration: writes only to a disposable tenant isolation test database",
+    "ingestion_integration: uses disposable PostgreSQL, private S3, and Redis",
     "knowledge_base_integration: writes only to a disposable knowledge base test database",
 ]

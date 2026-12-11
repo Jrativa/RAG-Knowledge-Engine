@@ -67,8 +67,8 @@ new immutable version and makes it current. The knowledge base response
 reports that version in `current_indexing_version`. Updating retrieval
 settings leaves the indexing configuration and history intact.
 
-The current profile is the requested indexing configuration. Phase 2
-stores configuration and profile history. Index creation starts in later phases.
+The current profile is the requested indexing configuration. Document upload and reindex pin an indexing profile for each job. See the
+[documents API](documents.md) for executable profile requirements.
 
 ## Errors and deletion
 
@@ -81,5 +81,6 @@ Unknown or cross-workspace workspace, knowledge-base, and version IDs
 return 404. A stale `expected_version` returns 409, and invalid request
 fields return 422.
 
-Deleting a knowledge base permanently deletes its indexing profile
-history in the same transaction. Other knowledge bases remain available.
+Deleting an empty knowledge base permanently deletes its indexing profile
+history in the same transaction. The API returns 409 while any document or
+pending document cleanup still belongs to the knowledge base.

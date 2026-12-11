@@ -1,0 +1,51 @@
+x-storage-environment: &storage
+  KE_S3_ENDPOINT: ${KE_S3_ENDPOINT:-}
+  KE_S3_BUCKET: ${KE_S3_BUCKET:-knowledge-engine}
+  KE_S3_REGION: ${KE_S3_REGION:-us-east-1}
+  KE_S3_ACCESS_KEY: ${KE_S3_ACCESS_KEY:?Set KE_S3_ACCESS_KEY}
+  KE_S3_SECRET_KEY: ${KE_S3_SECRET_KEY:?Set KE_S3_SECRET_KEY}
+
+x-worker-environment: &worker
+  <<: *storage
+  KE_DB_HOST: db
+  KE_DB_USER: ke_ingestion_worker
+  KE_DB_PASSWORD: ${KE_INGESTION_WORKER_PASSWORD:?Set KE_INGESTION_WORKER_PASSWORD}
+  KE_QUEUE_BROKER_URL: redis://:${KE_REDIS_PASSWORD:?Set KE_REDIS_PASSWORD}@redis:6379/0
+  HF_HOME: /home/knowledge-engine/.cache/huggingface
+
+services:
+  api:
+    environment: *storage
+
+  redis:
+    image: redis:7.4.7-bookworm
+    command: ["redis-server", "--requirepass", "${KE_REDIS_PASSWORD:?Set KE_REDIS_PASSWORD}"]
+
+  ingestion-worker:
+    build:
+      context: ./apps/backend
+      args:
+        UV_SYNC_GROUP: --group=embeddings
+    image: knowledge-engine-ingestion:local
+    environment: *worker
+    command: ["celery", "-A", "knowledge_engine.workers.celery_app", "worker",
+              "--loglevel=INFO", "--concurrency=1", "--without-gossip", "--without-mingle"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+    volumes:
+      - embedding-model:/home/knowledge-engine/.cache/huggingface
+
+  ingestion-scheduler:
+    image: knowledge-engine-backend:local
+    environment: *worker
+    command: ["celery", "-A", "knowledge_engine.workers.celery_app", "beat",
+              "--loglevel=INFO", "--schedule=/tmp/ingestion-celerybeat"]
+    depends_on:
+      ingestion-worker:
+        condition: service_started
+
+volumes:
+  embedding-model:

@@ -15,14 +15,16 @@ READINESS_QUERY = text(
 )
 
 
-def create_database_engine(settings: DatabaseSettings) -> Engine:
+def create_database_engine(
+    settings: DatabaseSettings, *, statement_timeout_ms: int = 2000
+) -> Engine:
     return create_engine(
         settings.url(),
         pool_pre_ping=True,
         pool_timeout=2,
         connect_args={
             "connect_timeout": 3,
-            "options": "-c statement_timeout=2000",
+            "options": f"-c statement_timeout={statement_timeout_ms}",
         },
         hide_parameters=True,
     )

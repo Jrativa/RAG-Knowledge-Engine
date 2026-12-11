@@ -4,12 +4,14 @@ from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import FastAPI, Response, status
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 
 from knowledge_engine.core.config import DatabaseSettings, Settings
 from knowledge_engine.core.database import create_database_engine, database_is_ready
 from knowledge_engine.core.logging import configure_logging
+from knowledge_engine.documents.routes import create_document_router
+from knowledge_engine.documents.storage import S3Storage, SourceStorage, StorageSettings
 from knowledge_engine.identity.config import AuthSettings
 from knowledge_engine.identity.routes import (
     create_identity_router,
@@ -30,11 +32,18 @@ class HealthStatus(BaseModel):
 def create_app(
     database_settings: DatabaseSettings | None = None,
     auth_settings: AuthSettings | None = None,
+    source_storage: SourceStorage | None = None,
 ) -> FastAPI:
     configure_logging(Settings().log_level)
     engine = create_database_engine(
         database_settings if database_settings is not None else DatabaseSettings()
     )
+
+    if source_storage is None:
+        try:
+            source_storage = S3Storage(StorageSettings())
+        except ValidationError:
+            pass  # Object storage is optional for headless management.
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
@@ -52,6 +61,8 @@ def create_app(
     app.include_router(create_service_account_router(engine, authenticate))
     app.include_router(create_provisioning_router(engine))
     app.include_router(create_knowledge_base_router(engine, authenticate))
+
+    app.include_router(create_document_router(engine, authenticate, source_storage))
 
     @app.get("/health/live", tags=["health"])
     def liveness() -> HealthStatus:

@@ -1,0 +1,257 @@
+import importlib
+import os
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict
+from time import monotonic, sleep
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from celery.contrib.testing.worker import start_worker  # type: ignore[import-untyped]
+from conftest import DisposableDatabase
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+from fastapi.testclient import TestClient
+from jwt import PyJWK
+from pydantic import SecretStr
+from sqlalchemy import text
+from test_document_processing import INDEXING, FakeModel
+from test_identity import AUDIENCE, ISSUER, JWKS_URL
+from test_identity import key_pair as key_pair
+from test_knowledge_bases_postgres import _human, _scope
+from test_workspaces_postgres import add_human
+
+from knowledge_engine.core.database import create_database_engine
+from knowledge_engine.documents.storage import (
+    S3Storage,
+    StorageError,
+    StorageSettings,
+    source_key,
+)
+from knowledge_engine.identity.config import AuthSettings
+from knowledge_engine.identity.tokens import JwksCache
+from knowledge_engine.main import create_app
+from knowledge_engine.workers.ingestion import IngestionWorker
+from knowledge_engine.workspaces.repository import Workspaces, workspace_transaction
+
+pytestmark = [pytest.mark.integration, pytest.mark.ingestion_integration]
+
+
+@pytest.fixture(scope="module")
+def database(disposable_database: DisposableDatabase) -> DisposableDatabase:
+    disposable_database.upgrade("0007")
+    _scope(disposable_database)
+    disposable_database.upgrade("head")
+    return disposable_database
+
+
+@pytest.fixture(scope="module")
+def worker(database: DisposableDatabase) -> Iterator[IngestionWorker]:
+    settings = database.settings.model_copy(
+        update={
+            "user": "ke_ingestion_worker",
+            "password": SecretStr(os.environ["KE_INGESTION_WORKER_PASSWORD"]),
+        }
+    )
+    engine = create_database_engine(settings, statement_timeout_ms=30_000)
+    try:
+        yield IngestionWorker(engine, S3Storage(StorageSettings()), FakeModel)
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
+def api(
+    database: DisposableDatabase,
+    worker: IngestionWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    key_pair: tuple[RSAPrivateKey, PyJWK],
+) -> Iterator[TestClient]:
+    async def fetch_keys(_cache: JwksCache) -> dict[str, PyJWK]:
+        return {"current": key_pair[1]}
+
+    monkeypatch.setattr(JwksCache, "_fetch_keys", fetch_keys)
+    auth = AuthSettings(issuer=ISSUER, audience=AUDIENCE, jwks_url=JWKS_URL)
+    with TestClient(create_app(database.settings, auth, worker.storage)) as client:
+        yield client
+
+
+def _upload(
+    api: TestClient, base: str, token: dict[str, str], key: str, data: bytes
+) -> Any:
+    return api.post(
+        f"{base}/documents",
+        headers={**token, "Idempotency-Key": key},
+        files={"file": ("guide.txt", data, "text/plain")},
+    )
+
+
+def _wait_for_job(api: TestClient, url: str, token: dict[str, str]) -> dict[str, Any]:
+    deadline = monotonic() + 20
+    while monotonic() < deadline:
+        result: dict[str, Any] = api.get(url, headers=token).json()
+        if result.get("status") in {"succeeded", "failed"}:
+            return result
+        sleep(0.2)
+    pytest.fail("Queued ingestion did not reach a terminal state")
+
+
+def test_real_storage_queue_and_workspace_boundaries(
+    database: DisposableDatabase,
+    worker: IngestionWorker,
+    api: TestClient,
+    key_pair: tuple[RSAPrivateKey, PyJWK],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scope = _scope(database)
+    foreign = _scope(database)
+    owner = _human(key_pair[0], scope.owner_subject)
+    foreign_token = _human(key_pair[0], foreign.owner_subject)
+    viewer_subject = str(uuid4())
+    viewer_id = add_human(database.owner, viewer_subject)
+    Workspaces(database.runtime).add_member(
+        scope.owner_id, scope.workspace_id, viewer_id, "viewer"
+    )
+    viewer = _human(key_pair[0], viewer_subject)
+    create = api.post(
+        scope.url,
+        headers=owner,
+        json={"name": "Ingestion", "indexing_config": asdict(INDEXING)},
+    )
+    assert create.status_code == 201, create.text
+    kb = UUID(create.json()["id"])
+    base = f"{scope.url}/{kb}"
+    assert _upload(api, base, viewer, "viewer", b"test").status_code == 403
+    assert _upload(api, base, foreign_token, "foreign", b"test").status_code == 404
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        uploads = list(
+            executor.map(
+                lambda _: _upload(api, base, owner, "opaque", b"abcdefghijkl"), range(2)
+            )
+        )
+    assert [response.status_code for response in uploads] == [202, 202], [
+        response.text for response in uploads
+    ]
+    accepted = uploads[0].json()
+    assert accepted == uploads[1].json()
+    assert _upload(api, base, owner, "opaque", b"different").status_code == 409
+    assert _upload(api, base, owner, "duplicate", b"abcdefghijkl").status_code == 409
+    document = UUID(accepted["document_id"])
+    job_id = UUID(accepted["job_id"])
+    object_key = source_key(scope.workspace_id, kb, document)
+    assert worker.storage.get(object_key) == b"abcdefghijkl"
+    detail = f"{base}/documents/{document}"
+    job_url = f"{base}/jobs/{job_id}"
+    assert api.get(detail, headers=viewer).status_code == 200
+    assert api.get(detail, headers=foreign_token).status_code == 404
+    assert api.get(job_url, headers=foreign_token).status_code == 404
+    assert (
+        api.get(f"{foreign.url}/{kb}/documents", headers=foreign_token).status_code
+        == 404
+    )
+    assert api.delete(detail, headers=viewer).status_code == 403
+
+    celery_app = importlib.import_module("knowledge_engine.workers.celery_app")
+    monkeypatch.setattr(celery_app, "worker", lambda: worker)
+    with start_worker(celery_app.app, perform_ping_check=False):
+        celery_app.dispatch_ingestion()
+        assert _wait_for_job(api, job_url, owner)["status"] == "succeeded"
+
+    assert api.get(detail, headers=owner).json()["current_generation"] == str(job_id)
+    with database.owner.connect() as connection:
+        rows = connection.execute(
+            text(
+                "SELECT embedding_dimensions, ordinal "
+                "FROM knowledge_engine.document_chunks "
+                "WHERE document_id = :document ORDER BY ordinal"
+            ),
+            {"document": document},
+        ).all()
+        assert [tuple(row) for row in rows] == [(384, 0), (384, 1), (384, 2), (384, 3)]
+
+    published = api.put(
+        f"{base}/indexing-config",
+        headers=owner,
+        json={**asdict(INDEXING), "expected_version": 1, "chunk_size": 5},
+    )
+    assert published.status_code == 200
+    reindex_headers = {**owner, "Idempotency-Key": "reindex"}
+    new = api.post(f"{detail}/reindex", headers=reindex_headers)
+    assert new.status_code == 202, new.text
+    assert api.post(f"{detail}/reindex", headers=reindex_headers).json() == new.json()
+    replacement = UUID(new.json()["job_id"])
+    assert api.get(detail, headers=owner).json()["current_generation"] == str(job_id)
+    assert worker.process(replacement)
+    assert api.get(detail, headers=owner).json()["current_generation"] == str(
+        replacement
+    )
+
+    assert api.delete(base, headers=owner).status_code == 409
+    assert api.delete(detail, headers=owner).status_code == 204
+    assert api.get(detail, headers=owner).status_code == 404
+    assert api.get(job_url, headers=owner).status_code == 404
+    jobs: list[UUID] = []
+    worker.dispatch(jobs.append)
+    assert len(jobs) == 1
+    assert worker.process(jobs[0])
+    assert not worker.process(jobs[0])
+    with pytest.raises(StorageError):
+        worker.storage.get(object_key)
+    assert api.delete(base, headers=owner).status_code == 204
+
+
+def test_runtime_and_worker_acl(
+    database: DisposableDatabase, worker: IngestionWorker
+) -> None:
+    with database.runtime.connect() as conn:
+        assert (
+            conn.scalar(text("SELECT count(id) FROM knowledge_engine.documents")) == 0
+        )
+        assert (
+            conn.scalar(text("SELECT count(id) FROM knowledge_engine.ingestion_jobs"))
+            == 0
+        )
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT has_function_privilege(current_user, "
+                    "'knowledge_engine.ingestion_claim(uuid,uuid)', 'EXECUTE')"
+                )
+            )
+            is False
+        )
+    with worker.engine.connect() as conn:
+        assert conn.execute(
+            text(
+                "SELECT rolsuper, rolbypassrls, rolcreaterole FROM pg_roles "
+                "WHERE rolname = current_user"
+            )
+        ).one() == (False, False, False)
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT has_table_privilege(current_user, "
+                    "'knowledge_engine.documents', 'SELECT')"
+                )
+            )
+            is False
+        )
+        assert (
+            conn.scalar(
+                text(
+                    "SELECT has_function_privilege(current_user, "
+                    "'knowledge_engine.ingestion_reserve"
+                    "(uuid,uuid,uuid,text,text,text,bigint,integer,text)',"
+                    "'EXECUTE')"
+                )
+            )
+            is False
+        )
+    scope = _scope(database)
+    with workspace_transaction(
+        database.runtime, scope.owner_id, scope.workspace_id
+    ) as conn:
+        assert (
+            conn.scalar(text("SELECT count(id) FROM knowledge_engine.documents")) == 0
+        )
