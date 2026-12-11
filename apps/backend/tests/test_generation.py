@@ -5,6 +5,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from knowledge_engine.core.usage import TokenUsage
 from knowledge_engine.generation.ollama import GenerationSettings, OllamaGenerator
 from knowledge_engine.generation.service import GenerationUnavailable
 from knowledge_engine.retrieval.models import Citation, SearchHit
@@ -15,8 +16,19 @@ def _hit() -> SearchHit:
     return SearchHit(citation, "This is a quoted passage.", 0.5)
 
 
+@pytest.mark.parametrize(
+    ("envelope", "expected"),
+    [
+        ({"prompt_eval_count": 22, "eval_count": 7}, TokenUsage(22, 7)),
+        ({"prompt_eval_count": 22}, None),
+        ({"prompt_eval_count": True, "eval_count": 7}, None),
+        ({"prompt_eval_count": 22, "eval_count": -1}, None),
+    ],
+)
 def test_ollama_receives_structured_evidence_and_schema(
     monkeypatch: pytest.MonkeyPatch,
+    envelope: dict[str, object],
+    expected: TokenUsage | None,
 ) -> None:
     def reply(request: httpx.Request) -> httpx.Response:
         assert request.url == "http://127.0.0.1:11434/api/chat"
@@ -32,6 +44,7 @@ def test_ollama_receives_structured_evidence_and_schema(
             200,
             json={
                 "done": True,
+                **envelope,
                 "message": {
                     "content": json.dumps(
                         {
@@ -54,8 +67,9 @@ def test_ollama_receives_structured_evidence_and_schema(
                 ollama_url="http://127.0.0.1:11434", ollama_model="test-model"
             )
         )
-        result = adapter.answer("What does the source say?", [_hit()])
-    assert result.citation_ids == ["observed"]
+        result = adapter.answer_with_usage("What does the source say?", [_hit()])
+    assert result.value.citation_ids == ["observed"]
+    assert result.usage == expected
 
 
 def test_generation_unavailable_on_provider_failure(

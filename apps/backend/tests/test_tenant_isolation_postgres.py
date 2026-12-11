@@ -399,6 +399,9 @@ _RLS_TABLES = {
     "documents",
     "ingestion_jobs",
     "document_chunks",
+    "evaluation_datasets",
+    "evaluation_dataset_versions",
+    "evaluation_reports",
     "ingestion_outbox",
     "knowledge_bases",
     "knowledge_base_indexing_profiles",
@@ -426,6 +429,8 @@ _INGESTION_INTERNAL_FUNCTIONS = {
     "ingestion_finish",
 }
 _SCOPE_FUNCTIONS = {
+    "evaluation_corpus",
+    "evaluation_context",
     "dense_search",
     "lexical_search",
     *_INGESTION_RUNTIME_FUNCTIONS,
@@ -452,6 +457,36 @@ _RUNTIME_FUNCTIONS = _SCOPE_FUNCTIONS | {
     "service_scope_set_valid",
     "service_scopes_delegable",
     "service_scope_allows",
+}
+
+
+_EVALUATION_COLUMNS = {
+    "evaluation_datasets": (
+        "workspace_id",
+        "knowledge_base_id",
+        "id",
+        "name",
+        "created_at",
+    ),
+    "evaluation_dataset_versions": (
+        "workspace_id",
+        "knowledge_base_id",
+        "dataset_id",
+        "version",
+        "digest",
+        "corpus",
+        "cases",
+        "created_at",
+    ),
+    "evaluation_reports": (
+        "workspace_id",
+        "knowledge_base_id",
+        "id",
+        "dataset_id",
+        "dataset_version",
+        "report",
+        "created_at",
+    ),
 }
 
 
@@ -512,6 +547,11 @@ def test_effective_runtime_privileges_and_function_boundary(
             )
         }
         assert table_grants == {
+            *(
+                (table, permission)
+                for table in _EVALUATION_COLUMNS
+                for permission in ("SELECT", "INSERT")
+            ),
             ("workspaces", "SELECT"),
             ("workspace_memberships", "SELECT"),
             ("workspace_memberships", "DELETE"),
@@ -547,7 +587,15 @@ def test_effective_runtime_privileges_and_function_boundary(
             "documents",
             "ingestion_jobs",
         }
-        assert not {table for table, _, _ in columns} & (protected | {"users"})
+        assert not {table for table, _, _ in columns} & (
+            (protected - _EVALUATION_COLUMNS.keys()) | {"users"}
+        )
+        assert {row for row in columns if row[0] in _EVALUATION_COLUMNS} == {
+            (table, column, permission)
+            for table, fields in _EVALUATION_COLUMNS.items()
+            for column in fields
+            for permission in ("SELECT", "INSERT")
+        }
         assert {
             (table, col)
             for table, col, privilege in columns
@@ -606,6 +654,11 @@ def test_effective_runtime_privileges_and_function_boundary(
             for table, col, permission in columns
             if permission != "SELECT"
         } == {
+            *(
+                (table, column, "INSERT")
+                for table, fields in _EVALUATION_COLUMNS.items()
+                for column in fields
+            ),
             ("workspaces", "name", "UPDATE"),
             ("workspace_memberships", "role", "UPDATE"),
             *{

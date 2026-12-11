@@ -4,6 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import SettingsConfigDict
 
 from knowledge_engine.core.ollama import OllamaSettings, ollama_chat
+from knowledge_engine.core.usage import ProviderResult
 
 
 class RewriteSettings(OllamaSettings):
@@ -23,6 +24,9 @@ class OllamaQueryRewriter:
         self.model = settings.ollama_model
 
     def rewrite(self, query: str) -> str:
+        return self.rewrite_with_usage(query).value
+
+    def rewrite_with_usage(self, query: str) -> ProviderResult[str]:
         content = ollama_chat(
             self.url,
             {
@@ -44,4 +48,6 @@ class OllamaQueryRewriter:
                 ],
             },
         )
-        return _RewriteReply.model_validate_json(content).query
+        return ProviderResult(
+            _RewriteReply.model_validate_json(content.value).query, content.usage
+        )

@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 import pytest
 
+from knowledge_engine.core.usage import TokenUsage
 from knowledge_engine.retrieval.models import RetrievalUnavailable
 from knowledge_engine.retrieval.rewrite import OllamaQueryRewriter, RewriteSettings
 from knowledge_engine.retrieval.service import _rewrite
@@ -36,7 +37,13 @@ def test_ollama_rewrite_sends_only_question_and_validates_response(
         assert payload["format"]["required"] == ["query"]
         assert json.loads(payload["messages"][1]["content"]) == {"question": question}
         return httpx.Response(
-            status, json={"done": True, "message": {"content": content}}
+            status,
+            json={
+                "done": True,
+                "message": {"content": content},
+                "prompt_eval_count": 10,
+                "eval_count": 5,
+            },
         )
 
     def stream(method: str, url: str, **kwargs: Any) -> Any:
@@ -51,7 +58,9 @@ def test_ollama_rewrite_sends_only_question_and_validates_response(
             )
         )
         if content == '{"query":"rotate API key"}':
-            assert _rewrite(rewriter, question) == "rotate API key"
+            usage: list[TokenUsage | None] = []
+            assert _rewrite(rewriter, question, usage.append) == "rotate API key"
+            assert usage == [TokenUsage(10, 5)]
         else:
             with pytest.raises(
                 RetrievalUnavailable, match="Query rewriter unavailable"

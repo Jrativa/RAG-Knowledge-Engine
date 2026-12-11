@@ -1,8 +1,10 @@
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from knowledge_engine.core.usage import ProviderResult, TokenUsage
 from knowledge_engine.retrieval.models import Citation, RetrievalResult, SearchHit
 
 MAX_EVIDENCE_CHUNKS = 8
@@ -21,6 +23,13 @@ class Generator(Protocol):
     def model(self) -> str: ...
 
     def answer(self, query: str, evidence: list[SearchHit]) -> ModelAnswer: ...
+
+
+@runtime_checkable
+class MeteredGenerator(Protocol):
+    def answer_with_usage(
+        self, query: str, evidence: list[SearchHit]
+    ) -> ProviderResult[ModelAnswer]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +58,11 @@ def _bounded_evidence(hits: list[SearchHit]) -> list[SearchHit]:
 
 
 def generate_answer(
-    generator: Generator | None, query: str, retrieval: RetrievalResult
+    generator: Generator | None,
+    query: str,
+    retrieval: RetrievalResult,
+    *,
+    record_usage: Callable[[TokenUsage | None], None] | None = None,
 ) -> GeneratedAnswer:
     evidence = _bounded_evidence(retrieval.hits)
     if not evidence:
@@ -57,7 +70,14 @@ def generate_answer(
     if generator is None:
         raise GenerationUnavailable
     try:
-        answer = generator.answer(query, evidence)
+        if record_usage is not None and isinstance(generator, MeteredGenerator):
+            response = generator.answer_with_usage(query, evidence)
+            record_usage(response.usage)
+            answer = response.value
+        else:
+            answer = generator.answer(query, evidence)
+            if record_usage is not None:
+                record_usage(None)
     except ValidationError:
         return GeneratedAnswer(None, True, [], generator.model, retrieval)
     except Exception:

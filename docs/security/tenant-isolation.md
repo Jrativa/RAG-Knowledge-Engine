@@ -33,3 +33,8 @@ is trusted to invoke these entry points. Keep it private to the API.
 Run `make check` for unit tests, lint, and type checks. The targeted
 identity, workspace, service-account, and provisioning suites remain
 available in [CONTRIBUTING.md](../../CONTRIBUTING.md#backend-checks).
+
+Evaluation databases enforce workspace and knowledge-base scope on datasets,
+versions, and reports. The `make integration-evaluation` suite exercises
+cross-tenant corpus references, report export authorization and historical
+record isolation. A report excludes raw chunks, prompts and provider errors.

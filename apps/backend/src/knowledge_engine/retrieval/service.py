@@ -1,7 +1,10 @@
+from collections.abc import Callable
 from dataclasses import replace
 from math import isfinite
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
+from knowledge_engine.core.usage import ProviderResult, TokenUsage
 from knowledge_engine.knowledge_bases.models import (
     QueryRewrite,
     RankingMode,
@@ -22,6 +25,11 @@ from knowledge_engine.retrieval.repository import CandidateSearch
 
 MINIMUM_DENSE_SCORE = 0.2
 _RRF_K = 60
+
+
+@runtime_checkable
+class MeteredRewriter(Protocol):
+    def rewrite_with_usage(self, query: str) -> ProviderResult[str]: ...
 
 
 class Retrieval:
@@ -50,6 +58,8 @@ class Retrieval:
         mode: RankingMode | None,
         strategy: RetrievalStrategy | None = None,
         query_rewrite: QueryRewrite | None = None,
+        *,
+        record_rewrite_usage: Callable[[TokenUsage | None], None] | None = None,
     ) -> RetrievalResult:
         settings = self.bases.retrieval(actor, workspace, kb)
         ranking = mode or settings.ranking_mode
@@ -70,7 +80,11 @@ class Retrieval:
         rewriter = self.rewriter if query_rewrite == "ollama" else None
         if query_rewrite == "ollama" and rewriter is None:
             raise RetrievalUnavailable("Query rewriter unavailable")
-        search_query = _rewrite(rewriter, query) if rewriter is not None else query
+        search_query = (
+            _rewrite(rewriter, query, record_rewrite_usage)
+            if rewriter is not None
+            else query
+        )
         limit = top_k or settings.top_k
         candidate_limit = (
             min(100, 4 * limit)
@@ -145,9 +159,20 @@ class Retrieval:
             raise RetrievalUnavailable("Query encoder unavailable") from None
 
 
-def _rewrite(rewriter: QueryRewriter, query: str) -> str:
+def _rewrite(
+    rewriter: QueryRewriter,
+    query: str,
+    record_usage: Callable[[TokenUsage | None], None] | None = None,
+) -> str:
     try:
-        rewritten = rewriter.rewrite(query).strip()
+        if record_usage is not None and isinstance(rewriter, MeteredRewriter):
+            response = rewriter.rewrite_with_usage(query)
+            record_usage(response.usage)
+            rewritten = response.value.strip()
+        else:
+            rewritten = rewriter.rewrite(query).strip()
+            if record_usage is not None:
+                record_usage(None)
         if not 1 <= len(rewritten) <= 1000 or "\x00" in rewritten:
             raise ValueError("Invalid rewritten query")
         rewritten.encode("utf-8")

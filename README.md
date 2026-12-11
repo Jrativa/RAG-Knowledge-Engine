@@ -53,6 +53,11 @@ Phase 5 adds PostgreSQL full-text retrieval, hybrid fusion, and optional
 query rewriting. The [retrieval guide](docs/architecture/retrieval.md)
 explains configuration and the `make benchmark-retrieval` comparison.
 
+Phase 6 adds versioned workspace evaluation datasets and reproducible comparisons.
+Compare dense and hybrid retrieval on the same published corpus, score optional
+generation separately, and export stored reports as JSON.
+See the [evaluation API walkthrough](docs/api/evaluations.md).
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

@@ -4,6 +4,7 @@ import httpx
 from pydantic_settings import SettingsConfigDict
 
 from knowledge_engine.core.ollama import OllamaSettings, OllamaUnavailable, ollama_chat
+from knowledge_engine.core.usage import ProviderResult
 from knowledge_engine.generation.service import GenerationUnavailable, ModelAnswer
 from knowledge_engine.retrieval.models import SearchHit
 
@@ -28,6 +29,11 @@ class OllamaGenerator:
         self.model = settings.ollama_model
 
     def answer(self, query: str, evidence: list[SearchHit]) -> ModelAnswer:
+        return self.answer_with_usage(query, evidence).value
+
+    def answer_with_usage(
+        self, query: str, evidence: list[SearchHit]
+    ) -> ProviderResult[ModelAnswer]:
         payload: dict[str, object] = {
             "model": self.model,
             "stream": False,
@@ -54,4 +60,6 @@ class OllamaGenerator:
             content = ollama_chat(self.url, payload)
         except (httpx.HTTPError, OllamaUnavailable):
             raise GenerationUnavailable from None
-        return ModelAnswer.model_validate_json(content)
+        return ProviderResult(
+            ModelAnswer.model_validate_json(content.value), content.usage
+        )

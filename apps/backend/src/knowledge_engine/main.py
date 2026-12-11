@@ -12,6 +12,9 @@ from knowledge_engine.core.database import create_database_engine, database_is_r
 from knowledge_engine.core.logging import configure_logging
 from knowledge_engine.documents.routes import create_document_router
 from knowledge_engine.documents.storage import S3Storage, SourceStorage, StorageSettings
+from knowledge_engine.evaluation.pricing import EvaluationPricing
+from knowledge_engine.evaluation.routes import create_evaluation_router
+from knowledge_engine.evaluation.runner import EvaluationRunner
 from knowledge_engine.generation.ollama import GenerationSettings, OllamaGenerator
 from knowledge_engine.generation.service import Generator
 from knowledge_engine.identity.config import AuthSettings
@@ -19,6 +22,7 @@ from knowledge_engine.identity.routes import (
     create_identity_router,
     create_principal_authenticator,
 )
+from knowledge_engine.knowledge_bases.repository import KnowledgeBases
 from knowledge_engine.knowledge_bases.routes import create_knowledge_base_router
 from knowledge_engine.provisioning.routes import create_provisioning_router
 from knowledge_engine.retrieval.providers import (
@@ -28,8 +32,10 @@ from knowledge_engine.retrieval.providers import (
     QueryRewriter,
     Reranker,
 )
+from knowledge_engine.retrieval.repository import CandidateSearch
 from knowledge_engine.retrieval.rewrite import OllamaQueryRewriter, RewriteSettings
 from knowledge_engine.retrieval.routes import create_retrieval_router
+from knowledge_engine.retrieval.service import Retrieval
 from knowledge_engine.service_accounts.routes import create_service_account_router
 from knowledge_engine.workspaces.routes import create_workspace_router
 
@@ -66,6 +72,7 @@ def create_app(
         try:
             yield
         finally:
+            evaluation_runner.close()
             engine.dispose()
 
     app = FastAPI(title="Knowledge Engine", lifespan=lifespan)
@@ -90,11 +97,23 @@ def create_app(
         rewrite_settings = RewriteSettings()
         if rewrite_settings.ollama_url and rewrite_settings.ollama_model:
             query_rewriter = OllamaQueryRewriter(rewrite_settings)
+    encoder = query_encoder or LocalQueryEncoder()
+    retrieval = Retrieval(
+        KnowledgeBases(engine),
+        CandidateSearch(engine),
+        encoder,
+        reranker,
+        query_rewriter,
+    )
+    evaluation_runner = EvaluationRunner(retrieval, generator, EvaluationPricing())
+    app.include_router(
+        create_evaluation_router(engine, authenticate, evaluation_runner)
+    )
     app.include_router(
         create_retrieval_router(
             engine,
             authenticate,
-            query_encoder or LocalQueryEncoder(),
+            encoder,
             reranker,
             generator,
             query_rewriter,

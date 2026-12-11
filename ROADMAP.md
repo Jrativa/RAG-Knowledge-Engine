@@ -42,3 +42,8 @@ cross-encoder reranking, and grounded answers with citations. See the
 Phase 5 adds PostgreSQL full-text retrieval, hybrid reciprocal rank fusion,
 and optional Ollama query rewriting. Use `make benchmark-retrieval` to
 compare dense and hybrid retrieval on the same labeled PostgreSQL corpus.
+
+Phase 6 adds workspace-scoped dataset versions, retrieval and generation
+reports, a bounded long-context baseline, and JSON export. Reports capture
+corpus and configuration identity, latency, and available token usage and
+estimated cost. See the [evaluation API](docs/api/evaluations.md).

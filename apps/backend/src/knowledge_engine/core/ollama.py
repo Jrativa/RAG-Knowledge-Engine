@@ -5,6 +5,8 @@ import httpx
 from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings
 
+from knowledge_engine.core.usage import ProviderResult, TokenUsage
+
 _MAX_RESPONSE_BYTES = 65_536
 
 
@@ -38,13 +40,15 @@ class _Message(BaseModel):
 class _ChatReply(BaseModel):
     message: _Message
     done: bool
+    prompt_eval_count: object = None
+    eval_count: object = None
 
 
 class OllamaUnavailable(Exception):
     pass
 
 
-def ollama_chat(url: str, payload: dict[str, object]) -> str:
+def ollama_chat(url: str, payload: dict[str, object]) -> ProviderResult[str]:
     data = bytearray()
     deadline = monotonic() + 30
     with httpx.stream(
@@ -62,4 +66,13 @@ def ollama_chat(url: str, payload: dict[str, object]) -> str:
     reply = _ChatReply.model_validate_json(data)
     if not reply.done:
         raise OllamaUnavailable
-    return reply.message.content
+    prompt, output = reply.prompt_eval_count, reply.eval_count
+    usage = (
+        TokenUsage(prompt, output)
+        if type(prompt) is int
+        and type(output) is int
+        and 0 <= prompt <= 2**31 - 1
+        and 0 <= output <= 2**31 - 1
+        else None
+    )
+    return ProviderResult(reply.message.content, usage)

@@ -52,6 +52,8 @@ jobs:
         run: make integration-ingestion
       - name: Verify dense, lexical, hybrid, and generation boundaries
         run: make integration-retrieval
+      - name: Verify versioned workspace evaluation
+        run: make integration-evaluation
       - name: Stop Compose stack
         if: always() && hashFiles('.env') != ''
         run: docker compose down --volumes
