@@ -6,7 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "boto3==1.44.22",
     "celery[redis]==5.5.3",
-    "pypdf==6.4.0",
+    "pypdf==7.3.1",
     "python-multipart==0.0.34",
     "alembic==1.20.1",
     "fastapi==0.165.0",
@@ -63,5 +63,6 @@ markers = [
     "provisioning_integration: writes only to a disposable provisioning test database",
     "isolation_integration: writes only to a disposable tenant isolation test database",
     "ingestion_integration: uses disposable PostgreSQL, private S3, and Redis",
+    "retrieval_integration: isolates dense retrieval in disposable PostgreSQL",
     "knowledge_base_integration: writes only to a disposable knowledge base test database",
 ]

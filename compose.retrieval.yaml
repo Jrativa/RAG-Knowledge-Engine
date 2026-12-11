@@ -1,0 +1,17 @@
+services:
+  api:
+    image: knowledge-engine-retrieval:local
+    build:
+      context: ./apps/backend
+      args:
+        UV_SYNC_GROUP: --group=embeddings
+    environment:
+      HF_HOME: /home/knowledge-engine/.cache/huggingface
+      KE_RERANKER_ENABLED: ${KE_RERANKER_ENABLED:-false}
+      KE_GENERATION_OLLAMA_URL: ${KE_GENERATION_OLLAMA_URL:-}
+      KE_GENERATION_OLLAMA_MODEL: ${KE_GENERATION_OLLAMA_MODEL:-}
+    volumes:
+      - retrieval-models:/home/knowledge-engine/.cache/huggingface
+
+volumes:
+  retrieval-models:

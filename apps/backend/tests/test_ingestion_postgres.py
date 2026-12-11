@@ -187,6 +187,49 @@ def test_real_storage_queue_and_workspace_boundaries(
         replacement
     )
 
+    interrupted = api.post(
+        f"{detail}/reindex", headers={**owner, "Idempotency-Key": "interrupted"}
+    )
+    assert interrupted.status_code == 202
+    expired_job = UUID(interrupted.json()["job_id"])
+    expired_lease = uuid4()
+    lease = {"job": expired_job, "lease": expired_lease}
+    with worker.engine.begin() as connection:
+        assert (
+            connection.scalar(
+                text("SELECT knowledge_engine.ingestion_claim(:job, :lease)"), lease
+            )
+            is not None
+        )
+    assert not worker.process(expired_job)
+    with database.owner.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE knowledge_engine.ingestion_jobs "
+                "SET lease_until = statement_timestamp() - interval '1 second' "
+                "WHERE id = :job"
+            ),
+            lease,
+        )
+    assert worker.process(expired_job)
+    with worker.engine.begin() as connection:
+        assert (
+            connection.scalar(
+                text(
+                    "SELECT knowledge_engine.ingestion_finish("
+                    ":job, :lease, NULL, 'processing_failed', false)"
+                ),
+                lease,
+            )
+            is False
+        )
+    final_job = api.get(f"{base}/jobs/{expired_job}", headers=owner)
+    assert final_job.json()["status"] == "succeeded"
+    assert final_job.json()["attempts"] == 2
+    assert api.get(detail, headers=owner).json()["current_generation"] == str(
+        expired_job
+    )
+
     assert api.delete(base, headers=owner).status_code == 409
     assert api.delete(detail, headers=owner).status_code == 204
     assert api.get(detail, headers=owner).status_code == 404

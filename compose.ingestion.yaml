@@ -27,6 +27,8 @@ services:
       args:
         UV_SYNC_GROUP: --group=embeddings
     image: knowledge-engine-ingestion:local
+    mem_limit: 2g
+    restart: on-failure
     environment: *worker
     command: ["celery", "-A", "knowledge_engine.workers.celery_app", "worker",
               "--loglevel=INFO", "--concurrency=1", "--without-gossip", "--without-mingle"]

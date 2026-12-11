@@ -29,3 +29,4 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="KE_", hide_input_in_errors=True)
 
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    reranker_enabled: bool = False

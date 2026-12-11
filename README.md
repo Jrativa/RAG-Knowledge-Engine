@@ -45,6 +45,10 @@ Phase 3 adds workspace-scoped PDF and TXT ingestion with private object storage,
 durable indexing jobs and explicit reindexing. See the [documents API](docs/api/documents.md)
 and [local ingestion setup](docs/architecture/document-ingestion.md).
 
+Phase 4 adds independent dense retrieval, optional cross-encoder reranking,
+and grounded answer generation. See the [retrieval API](docs/api/retrieval.md)
+and [local retrieval setup](docs/architecture/retrieval.md).
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

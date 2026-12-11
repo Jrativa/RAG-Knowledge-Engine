@@ -1,8 +1,11 @@
 import io
+import sys
 from collections.abc import Sequence
+from types import ModuleType
 
 import pytest
 from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from knowledge_engine.documents.processing import (
     MODEL_DIMENSIONS,
@@ -43,6 +46,29 @@ def test_reject_invalid_text(content: bytes) -> None:
         extract_text(content, "text/plain")
 
 
+def test_extracts_pdf_text() -> None:
+    pdf = PdfWriter()
+    page = pdf.add_blank_page(width=72, height=72)
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    page[NameObject("/Resources")] = DictionaryObject(
+        {
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): font}),
+        }
+    )
+    content = DecodedStreamObject()
+    content.set_data(b"BT /F1 12 Tf 10 10 Td (Sample PDF) Tj ET")
+    page[NameObject("/Contents")] = content
+    stream = io.BytesIO()
+    pdf.write(stream)
+    assert extract_text(stream.getvalue(), "application/pdf").strip() == "Sample PDF"
+
+
 def test_pdf_rejects_encrypted_or_textless_source() -> None:
     for password in (None, "test"):
         pdf = PdfWriter()
@@ -66,3 +92,23 @@ def test_pdf_rejects_encrypted_or_textless_source() -> None:
 )
 def test_reject_incompatible_profile(config: IndexingConfig) -> None:
     assert not profile_is_executable(config)
+
+
+def test_adapter_loads_the_pinned_model_on_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    from knowledge_engine.workers.ingestion import SentenceTransformerModel
+
+    expected: dict[str, object] = {
+        "revision": MODEL_REVISION,
+        "device": "cpu",
+        "trust_remote_code": False,
+    }
+
+    def load(model_id: str, **options: object) -> object:
+        assert model_id == MODEL_ID
+        assert options == expected
+        return object()
+
+    module = ModuleType("sentence_transformers")
+    module.SentenceTransformer = load  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    SentenceTransformerModel()

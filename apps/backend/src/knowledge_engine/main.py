@@ -12,6 +12,8 @@ from knowledge_engine.core.database import create_database_engine, database_is_r
 from knowledge_engine.core.logging import configure_logging
 from knowledge_engine.documents.routes import create_document_router
 from knowledge_engine.documents.storage import S3Storage, SourceStorage, StorageSettings
+from knowledge_engine.generation.ollama import GenerationSettings, OllamaGenerator
+from knowledge_engine.generation.service import Generator
 from knowledge_engine.identity.config import AuthSettings
 from knowledge_engine.identity.routes import (
     create_identity_router,
@@ -19,6 +21,13 @@ from knowledge_engine.identity.routes import (
 )
 from knowledge_engine.knowledge_bases.routes import create_knowledge_base_router
 from knowledge_engine.provisioning.routes import create_provisioning_router
+from knowledge_engine.retrieval.providers import (
+    LocalCrossEncoder,
+    LocalQueryEncoder,
+    QueryEncoder,
+    Reranker,
+)
+from knowledge_engine.retrieval.routes import create_retrieval_router
 from knowledge_engine.service_accounts.routes import create_service_account_router
 from knowledge_engine.workspaces.routes import create_workspace_router
 
@@ -33,8 +42,12 @@ def create_app(
     database_settings: DatabaseSettings | None = None,
     auth_settings: AuthSettings | None = None,
     source_storage: SourceStorage | None = None,
+    query_encoder: QueryEncoder | None = None,
+    reranker: Reranker | None = None,
+    generator: Generator | None = None,
 ) -> FastAPI:
-    configure_logging(Settings().log_level)
+    settings = Settings()
+    configure_logging(settings.log_level)
     engine = create_database_engine(
         database_settings if database_settings is not None else DatabaseSettings()
     )
@@ -63,6 +76,22 @@ def create_app(
     app.include_router(create_knowledge_base_router(engine, authenticate))
 
     app.include_router(create_document_router(engine, authenticate, source_storage))
+
+    if reranker is None and settings.reranker_enabled:
+        reranker = LocalCrossEncoder()
+    if generator is None:
+        generation_settings = GenerationSettings()
+        if generation_settings.ollama_url and generation_settings.ollama_model:
+            generator = OllamaGenerator(generation_settings)
+    app.include_router(
+        create_retrieval_router(
+            engine,
+            authenticate,
+            query_encoder or LocalQueryEncoder(),
+            reranker,
+            generator,
+        )
+    )
 
     @app.get("/health/live", tags=["health"])
     def liveness() -> HealthStatus:

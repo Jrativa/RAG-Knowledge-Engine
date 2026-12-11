@@ -65,7 +65,7 @@ Exit with `\q`, then run the ingestion Compose command above.
 
 ## Upload and verify a document
 
-Run the following in a shell with a valid human `ACCESS_TOKEN` and
+Run the following in Bash with a valid human `ACCESS_TOKEN` and
 `WORKSPACE_ID` for a workspace where the caller can create knowledge bases.
 The example uses `jq` and `openssl`.
 
@@ -122,7 +122,8 @@ curl --fail-with-body --silent --show-error -X DELETE \
 The [model revision](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/tree/c9745ed1d9f207416be6d2e6f8de32d1f16199bf)
 uses 384 dimensions. The adapter accepts chunks up to 254 tokens to
 leave room for its two special tokens. Content is limited to one
-million extracted characters and 2,048 chunks per document. Index
+million extracted characters and 2,048 chunks per document. The local
+Compose worker runs one process at a time with a 2 GiB container memory limit. Index
 processing retries transient failures up to five attempts. The outbox
 keeps deletion jobs until cleanup succeeds. Completed indexing jobs
 remain visible until their document is deleted.

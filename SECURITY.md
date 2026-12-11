@@ -47,3 +47,9 @@ through the queue functions. Keep it private to those worker processes and
 separate from the API and migration credentials. PostgreSQL logging should
 omit bind parameters and error details for ingestion writes to protect
 document text. See the [ingestion design](docs/adr/0008-document-ingestion.md).
+
+Retrieval requires a verified human workspace membership and serves only
+the current compatible generations from that knowledge base. Generation
+sends bounded source content and the question to the operator-configured
+Ollama origin. Keep its network and logs private. See the
+[retrieval design](docs/adr/0009-dense-retrieval-and-reranking.md).

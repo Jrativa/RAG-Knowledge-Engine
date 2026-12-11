@@ -32,7 +32,6 @@ class SentenceTransformerModel:
         SentenceTransformer = import_module("sentence_transformers").SentenceTransformer
 
         self.model = SentenceTransformer(
-            MODEL_CHUNK_LIMIT,
             MODEL_ID,
             revision=MODEL_REVISION,
             device="cpu",

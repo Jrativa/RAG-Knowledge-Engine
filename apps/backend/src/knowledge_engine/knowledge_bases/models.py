@@ -1,6 +1,9 @@
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
+
+type RankingMode = Literal["dense", "reranked"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -17,6 +20,7 @@ class KnowledgeBase:
 @dataclass(frozen=True, slots=True)
 class RetrievalConfig:
     top_k: int
+    ranking_mode: RankingMode = "dense"
 
 
 @dataclass(frozen=True, slots=True)

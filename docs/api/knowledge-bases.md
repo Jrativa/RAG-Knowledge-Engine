@@ -22,7 +22,7 @@ Paths start at `/v1/workspaces/{workspace_id}/knowledge-bases`.
 | `PATCH /{kb_id}` | At least one of `name` or `description` | 200 knowledge base |
 | `DELETE /{kb_id}` | | 204 |
 | `GET /{kb_id}/retrieval-config` | | 200 retrieval settings |
-| `PUT /{kb_id}/retrieval-config` | `top_k` | 200 retrieval settings |
+| `PUT /{kb_id}/retrieval-config` | `top_k` and optional `ranking_mode` | 200 retrieval settings |
 | `GET /{kb_id}/indexing-config` | | 200 current indexing profile |
 | `PUT /{kb_id}/indexing-config` | `expected_version` and complete indexing settings | 200 new indexing profile |
 | `GET /{kb_id}/indexing-profiles` | Optional `limit` and integer `after` | 200 profile page |
@@ -58,7 +58,9 @@ Model ID and revision are provider-neutral identifiers, each 1–255
 characters. Dimensions range from 1 to 65,536. Chunk size and overlap
 are measured in tokens. Chunk size ranges from 1 to 8,192, and overlap
 must be nonnegative and smaller than chunk size. Retrieval `top_k`
-ranges from 1 to 100 and defaults to 10 on creation.
+ranges from 1 to 100 and defaults to 10 on creation. Ranking defaults to
+`dense` and can be set to `reranked`. Updates that supply only `top_k`
+preserve the current ranking mode. See the [retrieval API](retrieval.md).
 
 An indexing profile response contains `workspace_id`, `knowledge_base_id`,
 `version`, `config`, and `created_at`. PUT to `indexing-config` takes the

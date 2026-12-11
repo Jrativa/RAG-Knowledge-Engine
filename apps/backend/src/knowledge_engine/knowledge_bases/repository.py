@@ -12,6 +12,7 @@ from knowledge_engine.knowledge_bases.models import (
     IndexingConfig,
     IndexingProfile,
     KnowledgeBase,
+    RankingMode,
     RetrievalConfig,
 )
 from knowledge_engine.workspaces.authorization import Permission
@@ -157,6 +158,18 @@ class KnowledgeBases:
                     **_version_params(indexing),
                 },
             )
+            if retrieval.ranking_mode != "dense":
+                conn.execute(
+                    text(
+                        "UPDATE knowledge_engine.knowledge_bases "
+                        f"SET ranking_mode = :mode {_KB_SCOPE}"
+                    ),
+                    {
+                        "workspace": workspace,
+                        "kb": kb_id,
+                        "mode": retrieval.ranking_mode,
+                    },
+                )
             return _get_kb(conn, workspace, kb_id)
 
     def list_own(
@@ -246,39 +259,46 @@ class KnowledgeBases:
         kb_id: UUID,
     ) -> RetrievalConfig:
         with self._item(actor, workspace, kb_id) as (conn, _):
-            top_k = conn.scalar(
+            row = conn.execute(
                 text(
-                    "SELECT retrieval_top_k FROM knowledge_engine.knowledge_bases "
-                    f"{_KB_SCOPE}"
+                    "SELECT retrieval_top_k, ranking_mode "
+                    f"FROM knowledge_engine.knowledge_bases {_KB_SCOPE}"
                 ),
                 {"workspace": workspace, "kb": kb_id},
-            )
-            if top_k is None:
+            ).one_or_none()
+            if row is None:
                 raise WorkspaceNotFound("Knowledge base not found")
-            return RetrievalConfig(top_k)
+            return RetrievalConfig(*row)
 
     def replace_retrieval(
         self,
         actor: UUID,
         workspace: UUID,
         kb_id: UUID,
-        retrieval: RetrievalConfig,
+        top_k: int,
+        ranking_mode: RankingMode | None = None,
     ) -> RetrievalConfig:
         with self._item(actor, workspace, kb_id, Permission.KNOWLEDGE_BASES_UPDATE) as (
             conn,
             _,
         ):
-            top_k = conn.scalar(
+            row = conn.execute(
                 text(
                     "UPDATE knowledge_engine.knowledge_bases "
-                    "SET retrieval_top_k = :top_k "
-                    f"{_KB_SCOPE} RETURNING retrieval_top_k"
+                    "SET retrieval_top_k = :top_k, "
+                    "ranking_mode = coalesce(:mode, ranking_mode) "
+                    f"{_KB_SCOPE} RETURNING retrieval_top_k, ranking_mode"
                 ),
-                {"workspace": workspace, "kb": kb_id, "top_k": retrieval.top_k},
-            )
-            if top_k is None:
+                {
+                    "workspace": workspace,
+                    "kb": kb_id,
+                    "top_k": top_k,
+                    "mode": ranking_mode,
+                },
+            ).one_or_none()
+            if row is None:
                 raise WorkspaceNotFound("Knowledge base not found")
-            return RetrievalConfig(top_k)
+            return RetrievalConfig(*row)
 
     def profile(
         self,

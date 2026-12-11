@@ -241,7 +241,10 @@ def test_separate_configuration_validation_history_and_deletion(
         sibling.rsplit("/", 1)[-1],
     }
     assert last_page["next_cursor"] is None
-    assert api.get(f"{url}/retrieval-config", headers=owner).json() == {"top_k": 10}
+    assert api.get(f"{url}/retrieval-config", headers=owner).json() == {
+        "top_k": 10,
+        "ranking_mode": "dense",
+    }
     original = api.get(f"{url}/indexing-config", headers=owner).json()
     assert original["version"] == 1 and original["config"] == _INDEX
     for invalid in (
@@ -270,7 +273,7 @@ def test_separate_configuration_validation_history_and_deletion(
     )
     assert api.put(
         f"{url}/retrieval-config", headers=owner, json={"top_k": 20}
-    ).json() == {"top_k": 20}
+    ).json() == {"top_k": 20, "ranking_mode": "dense"}
     assert api.get(f"{url}/indexing-config", headers=owner).json() == original
     next_version = {
         **_INDEX,
@@ -288,7 +291,10 @@ def test_separate_configuration_validation_history_and_deletion(
         ).status_code
         == 409
     )
-    assert api.get(f"{url}/retrieval-config", headers=owner).json() == {"top_k": 20}
+    assert api.get(f"{url}/retrieval-config", headers=owner).json() == {
+        "top_k": 20,
+        "ranking_mode": "dense",
+    }
     assert api.get(f"{url}/indexing-profiles/1", headers=owner).json() == original
     first_version_page = api.get(
         f"{url}/indexing-profiles",
