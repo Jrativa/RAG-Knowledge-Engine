@@ -8,6 +8,7 @@ from sqlalchemy import Connection, Engine, Row, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.sql.elements import TextClause
 
+from knowledge_engine.identity.principal import ServicePrincipal
 from knowledge_engine.knowledge_bases.models import (
     IndexingConfig,
     IndexingProfile,
@@ -24,6 +25,8 @@ from knowledge_engine.workspaces.models import (
     WorkspaceNotFound,
 )
 from knowledge_engine.workspaces.repository import (
+    WorkspaceActor,
+    require_service_scope,
     require_workspace_action,
     workspace_transaction,
 )
@@ -112,6 +115,17 @@ def _mutate_profile(
         raise
 
 
+def _require_read(conn: Connection, actor: WorkspaceActor, workspace: UUID) -> None:
+    if isinstance(actor, ServicePrincipal):
+        if actor.workspace_id != workspace:
+            raise WorkspaceNotFound("Workspace not found")
+        require_service_scope(conn, workspace, Permission.KNOWLEDGE_BASES_READ)
+    else:
+        require_workspace_action(
+            conn, workspace, Permission.KNOWLEDGE_BASES_READ, write=False
+        )
+
+
 class KnowledgeBases:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -119,15 +133,17 @@ class KnowledgeBases:
     @contextmanager
     def _item(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb_id: UUID,
         permission: Permission = Permission.KNOWLEDGE_BASES_READ,
     ) -> Iterator[tuple[Connection, KnowledgeBase]]:
         with workspace_transaction(self.engine, actor, workspace) as conn:
-            require_workspace_action(
-                conn, workspace, Permission.KNOWLEDGE_BASES_READ, write=False
-            )
+            _require_read(conn, actor, workspace)
+            if isinstance(actor, ServicePrincipal) and (
+                permission != Permission.KNOWLEDGE_BASES_READ
+            ):
+                raise WorkspaceForbidden("Insufficient workspace permissions")
             kb = _get_kb(conn, workspace, kb_id)
             if permission != Permission.KNOWLEDGE_BASES_READ:
                 require_workspace_action(conn, workspace, permission, write=True)
@@ -179,15 +195,13 @@ class KnowledgeBases:
 
     def list_own(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         after: UUID | None,
         size: int,
     ) -> list[KnowledgeBase]:
         with workspace_transaction(self.engine, actor, workspace) as conn:
-            require_workspace_action(
-                conn, workspace, Permission.KNOWLEDGE_BASES_READ, write=False
-            )
+            _require_read(conn, actor, workspace)
             rows = conn.execute(
                 text(
                     f"SELECT {_KB_COLUMNS} FROM knowledge_engine.knowledge_bases "
@@ -197,9 +211,13 @@ class KnowledgeBases:
                 ),
                 {"workspace": workspace, "after": after, "size": size},
             )
-            return [_kb(row) for row in rows]
+            records = [_kb(row) for row in rows]
+            if not records and isinstance(actor, ServicePrincipal):
+                # RLS hides rows from a key revoked mid-request; report that.
+                _require_read(conn, actor, workspace)
+            return records
 
-    def get(self, actor: UUID, workspace: UUID, kb_id: UUID) -> KnowledgeBase:
+    def get(self, actor: WorkspaceActor, workspace: UUID, kb_id: UUID) -> KnowledgeBase:
         with self._item(actor, workspace, kb_id) as (_, kb):
             return kb
 
@@ -259,7 +277,7 @@ class KnowledgeBases:
 
     def retrieval(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb_id: UUID,
     ) -> RetrievalConfig:
@@ -315,7 +333,7 @@ class KnowledgeBases:
 
     def profile(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb_id: UUID,
         version: int | None = None,
@@ -354,7 +372,7 @@ class KnowledgeBases:
 
     def profiles(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb_id: UUID,
         after: int,

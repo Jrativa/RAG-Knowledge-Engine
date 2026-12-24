@@ -25,7 +25,9 @@ Account names are required and limited to 120 characters. Descriptions
 can be null or up to 1,000 characters. Set `description` to null to clear it.
 Account status is `active` or `suspended`.
 
-The API accepts exactly the `workspace:read` and `members:read` scopes.
+The API accepts the `workspace:read`, `members:read`,
+`knowledge_bases:read`, and `retrieval:query` scopes. Every role holds
+all four, so an Owner or Admin can delegate any of them.
 An account ceiling can be empty. A key needs a nonempty subset of the
 account ceiling, and the issuer must hold each delegated permission.
 Keys expire after 30 days by default, with an allowed lifetime of 1–90
@@ -41,6 +43,8 @@ revocable, and repeating the revoke returns 204 while the key is visible.
 | `GET /v1/workspaces` | Only the bound workspace with `workspace:read` |
 | `GET /v1/workspaces/{workspace_id}` | Bound workspace with `workspace:read` |
 | `GET /v1/workspaces/{workspace_id}/members` | Bound roster with `members:read` |
+| `GET /v1/workspaces/{workspace_id}/knowledge-bases` and the knowledge base, retrieval settings, indexing configuration, and profile history reads | Bound workspace with `knowledge_bases:read` |
+| `POST /v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}/retrieve` and `/generate` | Bound workspace with both `knowledge_bases:read` and `retrieval:query` |
 
 A service account has zero human roles. Its key grants the intersection
 of its issued scopes and the account's current ceiling. A scope reduction
@@ -50,7 +54,7 @@ should remain disabled. Suspending an account pauses all of its keys.
 
 Missing, malformed, expired, revoked, or inactive credentials return
 401 with a Bearer challenge. Missing scopes and service attempts to
-administer a bound workspace return 403. Requests for another workspace
+administer a bound workspace, including knowledge base writes, return 403. Requests for another workspace
 or an account or key under the wrong parent return 404. Issuing a key
 for a suspended account returns 409. Invalid fields or unsupported
 scopes return 422.

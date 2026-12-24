@@ -35,6 +35,7 @@ from knowledge_engine.workspaces.routes import (
     WorkspaceRoute,
     human_actor_id,
     validate_postgres_text,
+    workspace_actor,
     workspace_call,
 )
 
@@ -173,7 +174,7 @@ def create_knowledge_base_router(
         after: UUID | None = None,
     ) -> KnowledgeBasePage:
         records = repository.list_own(
-            human_actor_id(principal, workspace_id),
+            workspace_actor(principal, workspace_id),
             workspace_id,
             after,
             limit + 1,
@@ -191,7 +192,7 @@ def create_knowledge_base_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> KnowledgeBase:
         return repository.get(
-            human_actor_id(principal, workspace_id), workspace_id, kb_id
+            workspace_actor(principal, workspace_id), workspace_id, kb_id
         )
 
     @router.patch("/{kb_id}")
@@ -229,7 +230,7 @@ def create_knowledge_base_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> RetrievalConfig:
         return repository.retrieval(
-            human_actor_id(principal, workspace_id), workspace_id, kb_id
+            workspace_actor(principal, workspace_id), workspace_id, kb_id
         )
 
     @router.put("/{kb_id}/retrieval-config")
@@ -258,7 +259,7 @@ def create_knowledge_base_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> IndexingProfile:
         return repository.profile(
-            human_actor_id(principal, workspace_id), workspace_id, kb_id
+            workspace_actor(principal, workspace_id), workspace_id, kb_id
         )
 
     @router.put(
@@ -295,7 +296,7 @@ def create_knowledge_base_router(
         after: Annotated[int, Query(ge=0, le=_MAX_VERSION)] = 0,
     ) -> IndexingProfilePage:
         records = repository.profiles(
-            human_actor_id(principal, workspace_id),
+            workspace_actor(principal, workspace_id),
             workspace_id,
             kb_id,
             after,
@@ -315,7 +316,7 @@ def create_knowledge_base_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> IndexingProfile:
         return repository.profile(
-            human_actor_id(principal, workspace_id),
+            workspace_actor(principal, workspace_id),
             workspace_id,
             kb_id,
             version,

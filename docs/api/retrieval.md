@@ -2,7 +2,8 @@
 
 The two endpoints use the same workspace-scoped retrieval pipeline.
 Both accept a human Bearer access token with a current Owner, Admin, Editor,
-or Viewer membership. Use `/retrieve` for relevant chunks without invoking
+or Viewer membership, or a service key for the same workspace that holds
+both the `knowledge_bases:read` and `retrieval:query` scopes. Use `/retrieve` for relevant chunks without invoking
 an LLM. Use `/generate` for a grounded answer with validated citation IDs.
 
 | Method | Path |
@@ -63,12 +64,14 @@ produce an abstention with null answer and no citations.
 | Status | Meaning |
 | --- | --- |
 | 401 | Missing or invalid credentials |
-| 403 | Service credential attempting retrieval on its own workspace |
+| 403 | Service key without both retrieval scopes on its own workspace |
 | 404 | Resource is missing or outside the authorized workspace |
 | 409 | Active embedding model changed during retrieval |
 | 422 | Invalid request or an indexing profile with no query encoder |
 | 503 | Database, required embedding, rewrite, or reranking adapter, or required generation provider unavailable |
 
-A valid service key bound to another workspace receives 404. Provisioning
+A valid service key bound to another workspace receives 404. Scopes are
+checked before any rewrite or generation provider call, and PostgreSQL
+checks them again inside the search functions. Provisioning
 keys are accepted only by provisioning routes. An unmatched filter returns
 an empty result whether its IDs are unknown or belong to another workspace.

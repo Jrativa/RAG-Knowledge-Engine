@@ -20,7 +20,7 @@ from knowledge_engine.generation.service import (
     Generator,
     generate_answer,
 )
-from knowledge_engine.identity.principal import Principal
+from knowledge_engine.identity.principal import Principal, ServicePrincipal
 from knowledge_engine.identity.routes import AUTH_RESPONSES, PrincipalAuthenticator
 from knowledge_engine.knowledge_bases.models import (
     QueryRewrite,
@@ -38,10 +38,12 @@ from knowledge_engine.retrieval.models import (
 from knowledge_engine.retrieval.providers import QueryEncoder, QueryRewriter, Reranker
 from knowledge_engine.retrieval.repository import CandidateSearch
 from knowledge_engine.retrieval.service import Retrieval
+from knowledge_engine.workspaces.authorization import Permission
+from knowledge_engine.workspaces.repository import authorize_service
 from knowledge_engine.workspaces.routes import (
     WorkspaceRoute,
-    human_actor_id,
     validate_postgres_text,
+    workspace_actor,
     workspace_call,
 )
 
@@ -108,9 +110,18 @@ def create_retrieval_router(
     def _retrieve(
         workspace: UUID, kb: UUID, principal: Principal, request: RetrievalRequest
     ) -> RetrievalResult:
+        actor = workspace_actor(principal, workspace)
+        if isinstance(actor, ServicePrincipal):
+            authorize_service(
+                engine,
+                actor,
+                workspace,
+                Permission.KNOWLEDGE_BASES_READ,
+                Permission.RETRIEVAL_QUERY,
+            )
         try:
             return retrieval.retrieve(
-                human_actor_id(principal, workspace),
+                actor,
                 workspace,
                 kb,
                 request.query,
@@ -152,7 +163,7 @@ def create_retrieval_router(
             answer = generate_answer(generator, request.query, result)
         except GenerationUnavailable:
             raise HTTPException(503, "Generation provider unavailable") from None
-        bases.get(human_actor_id(principal, workspace_id), workspace_id, kb_id)
+        bases.get(workspace_actor(principal, workspace_id), workspace_id, kb_id)
         return answer
 
     return router

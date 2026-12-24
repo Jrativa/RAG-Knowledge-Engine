@@ -58,9 +58,13 @@ def _membership(row: Row[Any]) -> Membership:
     )
 
 
+type WorkspaceActor = UUID | ServicePrincipal
+"""A verified human user ID or a workspace-bound service principal."""
+
+
 @contextmanager
 def workspace_transaction(
-    engine: Engine, actor_id: UUID | ServicePrincipal, scope_id: UUID | None = None
+    engine: Engine, actor_id: WorkspaceActor, scope_id: UUID | None = None
 ) -> Iterator[Connection]:
     if isinstance(actor_id, ServicePrincipal):
         actor, service_account, service_key = "", str(actor_id.id), str(actor_id.key_id)
@@ -213,10 +217,25 @@ def service_context_scopes(
     return tuple(scopes)
 
 
-def _require_service_scope(
+def require_service_scope(
     connection: Connection, scope_id: UUID, required_scope: Permission
 ) -> None:
     if required_scope.value not in service_context_scopes(connection, scope_id):
+        raise WorkspaceForbidden("Insufficient workspace permissions")
+
+
+def authorize_service(
+    engine: Engine, principal: ServicePrincipal, scope_id: UUID, *scopes: Permission
+) -> None:
+    """Reject a service key that lacks any scope before costly provider calls.
+
+    PostgreSQL enforces the same scopes again when the protected rows are read.
+    """
+    if scope_id != principal.workspace_id:
+        raise WorkspaceNotFound("Workspace not found")
+    with workspace_transaction(engine, principal, scope_id) as connection:
+        granted = service_context_scopes(connection, scope_id)
+    if any(scope.value not in granted for scope in scopes):
         raise WorkspaceForbidden("Insufficient workspace permissions")
 
 
@@ -259,11 +278,11 @@ class Workspaces:
             if scope_id != actor_id.workspace_id:
                 raise WorkspaceNotFound("Workspace not found")
             with workspace_transaction(self.engine, actor_id, scope_id) as connection:
-                _require_service_scope(connection, scope_id, Permission.WORKSPACE_READ)
+                require_service_scope(connection, scope_id, Permission.WORKSPACE_READ)
                 try:
                     return _get_workspace(connection, scope_id)
                 except WorkspaceNotFound:
-                    _require_service_scope(
+                    require_service_scope(
                         connection, scope_id, Permission.WORKSPACE_READ
                     )
                     raise
@@ -298,7 +317,7 @@ class Workspaces:
             raise WorkspaceNotFound("Workspace not found")
         with workspace_transaction(self.engine, actor_id, scope_id) as connection:
             if isinstance(actor_id, ServicePrincipal):
-                _require_service_scope(connection, scope_id, Permission.MEMBERS_READ)
+                require_service_scope(connection, scope_id, Permission.MEMBERS_READ)
             else:
                 _get_workspace(connection, scope_id)
                 _require_permission(
@@ -317,7 +336,7 @@ class Workspaces:
             )
             members = [_membership(row) for row in rows]
             if not members and isinstance(actor_id, ServicePrincipal):
-                _require_service_scope(connection, scope_id, Permission.MEMBERS_READ)
+                require_service_scope(connection, scope_id, Permission.MEMBERS_READ)
             return members
 
     def add_member(

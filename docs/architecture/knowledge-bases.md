@@ -38,7 +38,8 @@ transaction creates or changes the current pointer together with the
 associated profile.
 
 The API reuses transaction-local workspace selection and human membership
-checks. PostgreSQL forces row-level security on both tables. The runtime
+checks. Service keys with `knowledge_bases:read` may read both tables in
+their bound workspace through the same policies. PostgreSQL forces row-level security on both tables. The runtime
 role can read within its authorized scope, update ordinary metadata and
 retrieval settings, and perform a permission-checked delete. Narrow
 functions handle creation and profile publication. The runtime role

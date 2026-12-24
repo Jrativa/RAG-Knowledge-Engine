@@ -30,7 +30,7 @@ from knowledge_engine.workspaces.models import (
     WorkspaceNotFound,
     WorkspaceType,
 )
-from knowledge_engine.workspaces.repository import Workspaces
+from knowledge_engine.workspaces.repository import WorkspaceActor, Workspaces
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +160,15 @@ def human_actor_id(principal: Principal, workspace_id: UUID | None = None) -> UU
         if workspace_id is not None and principal.workspace_id != workspace_id:
             raise WorkspaceNotFound("Workspace not found")
         raise WorkspaceForbidden("Insufficient workspace permissions")
+    return principal.id
+
+
+def workspace_actor(principal: Principal, workspace_id: UUID) -> WorkspaceActor:
+    """Return the actor for a route that also accepts scoped service keys."""
+    if isinstance(principal, ServicePrincipal):
+        if principal.workspace_id != workspace_id:
+            raise WorkspaceNotFound("Workspace not found")
+        return principal
     return principal.id
 
 

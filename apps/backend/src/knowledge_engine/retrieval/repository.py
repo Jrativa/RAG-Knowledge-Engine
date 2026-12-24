@@ -11,7 +11,10 @@ from knowledge_engine.retrieval.models import (
     SearchHit,
 )
 from knowledge_engine.workspaces.models import WorkspaceConflict, WorkspaceNotFound
-from knowledge_engine.workspaces.repository import workspace_transaction
+from knowledge_engine.workspaces.repository import (
+    WorkspaceActor,
+    workspace_transaction,
+)
 
 _FILTER_ARGS = (
     "CAST(:documents AS uuid[]), :media, :created_from, :created_before, :limit"
@@ -44,7 +47,7 @@ class CandidateSearch:
 
     def search(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb: UUID,
         filters: MetadataFilters,

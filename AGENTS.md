@@ -112,75 +112,35 @@ documented and reproducible.
 A working implementation is more valuable than an
 overengineered architecture or speculative functionality.
 
-## Mandatory multi-agent development workflow
+## Task workflow
 
-This repository uses three specialized Codex agents:
-
-| Agent | Responsibility |
-|-------|----------------|
-| explorer | Repository exploration and context gathering |
-| planner | Architecture, reasoning and implementation planning |
-| programmer | Code implementation, testing and bug fixing |
-
-The main Codex agent acts as the orchestrator.
-
-### Mandatory delegation rules
+This workflow applies to any contributor, human or AI assistant, and
+does not depend on a specific tool or model provider.
 
 For every implementation task:
 
-1. Delegate repository exploration to the `explorer` agent.
-2. Wait for the exploration findings.
-3. Pass the findings and user requirements to `planner`.
-4. Wait for the implementation plan.
-5. Pass the plan and relevant context to `programmer`.
-6. Wait for implementation and validation results.
-7. Review the resulting changes.
-8. Summarize implementation, tests and limitations.
+1. Explore the repository and gather the relevant context.
+2. Produce an implementation plan before changing code.
+3. Implement the approved plan with tests.
+4. Review the resulting changes.
+5. Summarize implementation, tests and limitations.
 
-### Model routing
+### Planning-only and read-only requests
 
-- Repository exploration must use `explorer`.
-- Technical planning and architectural decisions must
-  use `planner`.
-- Source code implementation must use `programmer`.
-- The orchestrator must not replace specialized agents
-  with its own reasoning when delegation is available.
-- Do not override the models configured for these agents.
-- If a required agent is unavailable, report the problem
-  instead of silently substituting a different model.
-
-### Planning-only requests
-
-When the user requests planning or architecture only:
-
-1. Use `explorer` to gather context when needed.
-2. Use `planner` to design the solution.
-3. Return the plan.
-4. Do not invoke `programmer`.
-
-### Read-only requests
-
-When the user only requests repository information:
-
-1. Use `explorer`.
-2. Return its findings.
-3. Do not invoke other agents unnecessarily.
+- When only planning or architecture is requested, return the
+  plan and do not change source code.
+- When only repository information is requested, return the
+  findings and do not change files.
 
 ### Implementation boundaries
 
-- Explorer and planner must remain read-only.
-- Programmer is responsible for source code changes.
-- Avoid concurrent writes to the same files.
 - Never bypass the project's security instructions.
 - Never proceed to the next roadmap phase automatically.
 - Never commit or push without explicit authorization.
 
 ### Failure handling
 
-- Retry a failed agent only when appropriate.
-- If exploration is insufficient, request focused findings.
-- If implementation exposes an architectural problem,
-  return the issue to planner.
-- If tests fail, delegate fixes to programmer.
+- If implementation exposes an architectural problem, revisit
+  the plan before continuing.
+- If tests fail, fix the cause instead of weakening the tests.
 - Report unresolved failures transparently.
-

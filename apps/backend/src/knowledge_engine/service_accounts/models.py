@@ -3,7 +3,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-type ServiceScope = Literal["workspace:read", "members:read"]
+type ServiceScope = Literal[
+    "workspace:read", "members:read", "knowledge_bases:read", "retrieval:query"
+]
 type ServiceAccountStatus = Literal["active", "suspended"]
 
 

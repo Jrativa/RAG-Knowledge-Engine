@@ -22,6 +22,7 @@ from knowledge_engine.retrieval.models import (
 )
 from knowledge_engine.retrieval.providers import QueryEncoder, QueryRewriter, Reranker
 from knowledge_engine.retrieval.repository import CandidateSearch
+from knowledge_engine.workspaces.repository import WorkspaceActor
 
 MINIMUM_DENSE_SCORE = 0.2
 _RRF_K = 60
@@ -49,7 +50,7 @@ class Retrieval:
 
     def retrieve(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb: UUID,
         query: str,

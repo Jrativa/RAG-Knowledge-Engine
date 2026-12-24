@@ -1,7 +1,9 @@
 # Knowledge bases API
 
 Use a human access token in the Bearer header. Every operation selects a
-workspace from the URL and uses the caller’s current membership.
+workspace from the URL and uses the caller’s current membership. A service
+key with the `knowledge_bases:read` scope can use the read operations on
+its own workspace.
  
 | Action | Owner | Admin | Editor | Viewer |
 | --- | --- | --- | --- | --- |
@@ -75,7 +77,8 @@ The current profile is the requested indexing configuration. Document upload and
 ## Errors and deletion
 
 Missing or invalid credentials return 401. A valid service key receives
-403 for its own workspace and 404 for a foreign workspace. Provisioning
+403 for writes or missing scopes on its own workspace and 404 for a foreign
+workspace. Provisioning
 credentials are only valid on provisioning routes.
 
 A human without the required role receives 403 for a visible resource.

@@ -19,12 +19,14 @@ from test_workspaces_postgres import add_human
 
 from knowledge_engine.generation.service import ModelAnswer
 from knowledge_engine.identity.config import AuthSettings
+from knowledge_engine.identity.principal import ServicePrincipal
 from knowledge_engine.identity.tokens import JwksCache
 from knowledge_engine.knowledge_bases.repository import KnowledgeBases
 from knowledge_engine.main import create_app
 from knowledge_engine.retrieval.models import MetadataFilters, ModelIdentity, SearchHit
 from knowledge_engine.retrieval.providers import DENSE_IDENTITY
 from knowledge_engine.retrieval.repository import CandidateSearch
+from knowledge_engine.service_accounts.models import ServiceScope
 from knowledge_engine.service_accounts.repository import ServiceAccounts
 from knowledge_engine.workspaces.models import WorkspaceNotFound
 from knowledge_engine.workspaces.repository import Workspaces
@@ -604,3 +606,101 @@ def test_lexical_and_hybrid_are_scoped_and_keep_the_original_question(
         failed.status_code == 503
         and failed.json()["detail"] == "Query rewriter unavailable"
     )
+
+
+def test_scoped_service_keys_read_knowledge_bases_and_retrieve(
+    database: DisposableDatabase,
+    api: tuple[TestClient, Scorer, Generator],
+    key_pair: tuple[RSAPrivateKey, PyJWK],
+) -> None:
+    client, _, generator = api
+    tenant, foreign = _scope(database), _scope(database)
+    owner = _human(key_pair[0], tenant.owner_subject)
+    other = _human(key_pair[0], foreign.owner_subject)
+    settings = {"name": "Service searchable", "indexing_config": asdict(INDEXING)}
+    kb = UUID(client.post(tenant.url, json=settings, headers=owner).json()["id"])
+    foreign_kb = UUID(
+        client.post(foreign.url, json=settings, headers=other).json()["id"]
+    )
+    url = f"{tenant.url}/{kb}"
+    vector = [1.0] + [0.0] * 383
+    document = _seed(database, tenant.workspace_id, kb, "Service evidence", vector)
+    _seed(database, foreign.workspace_id, foreign_kb, "Foreign evidence", vector)
+    payload = {"query": "Which evidence?", "top_k": 1}
+
+    accounts = ServiceAccounts(database.runtime)
+    scopes: list[ServiceScope] = ["knowledge_bases:read", "retrieval:query"]
+    account = accounts.create(
+        tenant.owner_id, tenant.workspace_id, "Agent", None, scopes
+    )
+
+    def key(granted: list[ServiceScope]) -> tuple[UUID, dict[str, str]]:
+        issued = accounts.issue(
+            tenant.owner_id, tenant.workspace_id, account.id, granted, 1
+        )
+        return issued.key.id, {"Authorization": f"Bearer {issued.api_key}"}
+
+    full_id, full = key(scopes)
+    _, catalog = key(["knowledge_bases:read"])
+
+    listed = client.get(tenant.url, headers=full)
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()["items"]] == [str(kb)]
+    for path in ("", "/retrieval-config", "/indexing-config", "/indexing-profiles"):
+        assert client.get(f"{url}{path}", headers=catalog).status_code == 200, path
+
+    retrieved = client.post(f"{url}/retrieve", headers=full, json=payload)
+    assert retrieved.status_code == 200, retrieved.text
+    hits = retrieved.json()["hits"]
+    assert [hit["citation"]["document_id"] for hit in hits] == [str(document)]
+    calls = generator.calls
+    answer = client.post(f"{url}/generate", headers=full, json=payload)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["citations"] == [hits[0]["citation"]]
+    assert generator.calls == calls + 1
+
+    # A catalog-only key cannot search, and is rejected before generation.
+    for action in ("retrieve", "generate"):
+        denied = client.post(f"{url}/{action}", headers=catalog, json=payload)
+        assert denied.status_code == 403, action
+    assert generator.calls == calls + 1
+
+    # Service keys stay read-only.
+    assert client.patch(url, headers=full, json={"name": "Renamed"}).status_code == 403
+    config = client.put(f"{url}/retrieval-config", headers=full, json={"top_k": 3})
+    assert config.status_code == 403
+    assert client.delete(url, headers=full).status_code == 403
+    assert client.post(tenant.url, headers=full, json=settings).status_code == 403
+
+    # Keys are bound to their workspace and cannot reach a foreign tenant.
+    foreign_url = f"{foreign.url}/{foreign_kb}"
+    assert client.get(foreign.url, headers=full).status_code == 404
+    assert client.get(foreign_url, headers=full).status_code == 404
+    assert (
+        client.post(f"{foreign_url}/retrieve", headers=full, json=payload).status_code
+        == 404
+    )
+    assert (
+        client.post(
+            f"{tenant.url}/{foreign_kb}/retrieve", headers=full, json=payload
+        ).status_code
+        == 404
+    )
+
+    # The database enforces the scope even when the API check is bypassed.
+    catalog_id = accounts.issue(
+        tenant.owner_id, tenant.workspace_id, account.id, ["knowledge_bases:read"], 1
+    ).key.id
+    with pytest.raises(WorkspaceNotFound):
+        CandidateSearch(database.runtime).search(
+            ServicePrincipal(account.id, tenant.workspace_id, catalog_id),
+            tenant.workspace_id,
+            kb,
+            MetadataFilters(),
+            1,
+            lexical="evidence",
+        )
+
+    accounts.revoke(tenant.owner_id, tenant.workspace_id, account.id, full_id)
+    assert client.get(url, headers=full).status_code == 401
+    assert client.post(f"{url}/retrieve", headers=full, json=payload).status_code == 401

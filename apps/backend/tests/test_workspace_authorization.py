@@ -19,6 +19,7 @@ def test_workspace_permission_matrix_is_explicit_and_denies_unknowns() -> None:
             "api_keys:manage",
             "ownership:transfer",
             "knowledge_bases:read",
+            "retrieval:query",
             "knowledge_bases:create",
             "knowledge_bases:update",
             "knowledge_bases:delete",
@@ -31,6 +32,7 @@ def test_workspace_permission_matrix_is_explicit_and_denies_unknowns() -> None:
             "service_accounts:manage",
             "api_keys:manage",
             "knowledge_bases:read",
+            "retrieval:query",
             "knowledge_bases:create",
             "knowledge_bases:update",
             "knowledge_bases:delete",
@@ -39,10 +41,16 @@ def test_workspace_permission_matrix_is_explicit_and_denies_unknowns() -> None:
             "workspace:read",
             "members:read",
             "knowledge_bases:read",
+            "retrieval:query",
             "knowledge_bases:create",
             "knowledge_bases:update",
         },
-        "viewer": {"workspace:read", "members:read", "knowledge_bases:read"},
+        "viewer": {
+            "workspace:read",
+            "members:read",
+            "knowledge_bases:read",
+            "retrieval:query",
+        },
     }
     assert {permission.value for permission in Permission} == expected["owner"]
     for role in [*expected, "unknown", "Owner", "", None]:
