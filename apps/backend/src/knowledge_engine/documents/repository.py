@@ -14,6 +14,7 @@ from knowledge_engine.documents.models import (
 )
 from knowledge_engine.documents.processing import profile_is_executable
 from knowledge_engine.documents.storage import SourceStorage, source_key
+from knowledge_engine.identity.principal import ServicePrincipal
 from knowledge_engine.knowledge_bases.models import IndexingConfig
 from knowledge_engine.workspaces.authorization import Permission
 from knowledge_engine.workspaces.models import (
@@ -22,6 +23,8 @@ from knowledge_engine.workspaces.models import (
     WorkspaceNotFound,
 )
 from knowledge_engine.workspaces.repository import (
+    WorkspaceActor,
+    require_service_scope,
     require_workspace_action,
     workspace_transaction,
 )
@@ -83,18 +86,33 @@ def _executable_version(connection: Connection, workspace: UUID, kb: UUID) -> in
     return cast(int, profile.version)
 
 
+def _require_service_access(
+    connection: Connection, actor: ServicePrincipal, workspace: UUID, *, write: bool
+) -> None:
+    if actor.workspace_id != workspace:
+        raise WorkspaceNotFound("Workspace not found")
+    required = [Permission.KNOWLEDGE_BASES_READ, Permission.DOCUMENTS_READ]
+    if write:
+        required.append(Permission.DOCUMENTS_WRITE)
+    for scope in required:
+        require_service_scope(connection, workspace, scope)
+
+
 class Documents:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
 
     @contextmanager
     def _scope(
-        self, actor: UUID, workspace: UUID, kb: UUID, *, write: bool = False
+        self, actor: WorkspaceActor, workspace: UUID, kb: UUID, *, write: bool = False
     ) -> Iterator[Connection]:
         with workspace_transaction(self.engine, actor, workspace) as connection:
-            require_workspace_action(
-                connection, workspace, Permission.KNOWLEDGE_BASES_READ, write=False
-            )
+            if isinstance(actor, ServicePrincipal):
+                _require_service_access(connection, actor, workspace, write=write)
+            else:
+                require_workspace_action(
+                    connection, workspace, Permission.KNOWLEDGE_BASES_READ, write=False
+                )
             exists = connection.scalar(
                 text(
                     "SELECT id FROM knowledge_engine.knowledge_bases "
@@ -104,19 +122,22 @@ class Documents:
             )
             if exists is None:
                 raise WorkspaceNotFound("Knowledge base not found")
-            if write:
+            if write and not isinstance(actor, ServicePrincipal):
+                # Service writes are authorized and serialized by the SQL functions.
                 require_workspace_action(
                     connection, workspace, Permission.KNOWLEDGE_BASES_UPDATE, write=True
                 )
             yield connection
 
-    def authorize_upload(self, actor: UUID, workspace: UUID, kb: UUID) -> None:
+    def authorize_upload(
+        self, actor: WorkspaceActor, workspace: UUID, kb: UUID
+    ) -> None:
         with self._scope(actor, workspace, kb, write=True):
             pass
 
     def upload(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb: UUID,
         request_key: str,
@@ -175,7 +196,12 @@ class Documents:
         return QueuedIngestion(document_id, job)
 
     def list(
-        self, actor: UUID, workspace: UUID, kb: UUID, after: UUID | None, limit: int
+        self,
+        actor: WorkspaceActor,
+        workspace: UUID,
+        kb: UUID,
+        after: UUID | None,
+        limit: int,
     ) -> list[Document]:
         with self._scope(actor, workspace, kb) as connection:
             rows = connection.execute(
@@ -187,9 +213,15 @@ class Documents:
                 ),
                 {"workspace": workspace, "kb": kb, "after": after, "limit": limit},
             )
-            return [_document(row) for row in rows]
+            records = [_document(row) for row in rows]
+            if not records and isinstance(actor, ServicePrincipal):
+                # RLS hides rows from a key revoked mid-request; report that.
+                _require_service_access(connection, actor, workspace, write=False)
+            return records
 
-    def get(self, actor: UUID, workspace: UUID, kb: UUID, document: UUID) -> Document:
+    def get(
+        self, actor: WorkspaceActor, workspace: UUID, kb: UUID, document: UUID
+    ) -> Document:
         with self._scope(actor, workspace, kb) as connection:
             return self._get(connection, workspace, kb, document)
 
@@ -207,7 +239,9 @@ class Documents:
             ).one_or_none()
         )
 
-    def job(self, actor: UUID, workspace: UUID, kb: UUID, job_id: UUID) -> IngestionJob:
+    def job(
+        self, actor: WorkspaceActor, workspace: UUID, kb: UUID, job_id: UUID
+    ) -> IngestionJob:
         with self._scope(actor, workspace, kb) as connection:
             row = connection.execute(
                 text(
@@ -222,7 +256,12 @@ class Documents:
             return IngestionJob(**row._mapping)
 
     def reindex(
-        self, actor: UUID, workspace: UUID, kb: UUID, document: UUID, request_key: str
+        self,
+        actor: WorkspaceActor,
+        workspace: UUID,
+        kb: UUID,
+        document: UUID,
+        request_key: str,
     ) -> QueuedIngestion:
         params = {
             "workspace": workspace,
@@ -250,7 +289,9 @@ class Documents:
                 )
         return QueuedIngestion(document, job)
 
-    def delete(self, actor: UUID, workspace: UUID, kb: UUID, document: UUID) -> None:
+    def delete(
+        self, actor: WorkspaceActor, workspace: UUID, kb: UUID, document: UUID
+    ) -> None:
         with self._scope(actor, workspace, kb, write=True) as connection:
             _operation(
                 connection,

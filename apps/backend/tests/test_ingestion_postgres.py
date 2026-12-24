@@ -31,6 +31,8 @@ from knowledge_engine.documents.storage import (
 from knowledge_engine.identity.config import AuthSettings
 from knowledge_engine.identity.tokens import JwksCache
 from knowledge_engine.main import create_app
+from knowledge_engine.service_accounts.models import ServiceScope
+from knowledge_engine.service_accounts.repository import ServiceAccounts
 from knowledge_engine.workers.ingestion import IngestionWorker
 from knowledge_engine.workspaces.repository import Workspaces, workspace_transaction
 
@@ -298,3 +300,88 @@ def test_runtime_and_worker_acl(
         assert (
             conn.scalar(text("SELECT count(id) FROM knowledge_engine.documents")) == 0
         )
+
+
+def test_scoped_service_keys_ingest_and_read_documents(
+    database: DisposableDatabase,
+    worker: IngestionWorker,
+    api: TestClient,
+    key_pair: tuple[RSAPrivateKey, PyJWK],
+) -> None:
+    scope, foreign = _scope(database), _scope(database)
+    owner = _human(key_pair[0], scope.owner_subject)
+    other = _human(key_pair[0], foreign.owner_subject)
+    settings = {"name": "Service ingestion", "indexing_config": asdict(INDEXING)}
+    kb = UUID(api.post(scope.url, headers=owner, json=settings).json()["id"])
+    foreign_kb = UUID(api.post(foreign.url, headers=other, json=settings).json()["id"])
+    base = f"{scope.url}/{kb}"
+
+    accounts = ServiceAccounts(database.runtime)
+    ceiling: list[ServiceScope] = [
+        "knowledge_bases:read",
+        "documents:read",
+        "documents:write",
+    ]
+    account = accounts.create(
+        scope.owner_id, scope.workspace_id, "Ingest", None, ceiling
+    )
+
+    def key(granted: list[ServiceScope]) -> tuple[UUID, dict[str, str]]:
+        issued = accounts.issue(
+            scope.owner_id, scope.workspace_id, account.id, granted, 1
+        )
+        return issued.key.id, {"Authorization": f"Bearer {issued.api_key}"}
+
+    writer_id, writer = key(ceiling)
+    _, reader = key(["knowledge_bases:read", "documents:read"])
+    _, catalog = key(["knowledge_bases:read"])
+
+    accepted = _upload(api, base, writer, "service", b"service source text")
+    assert accepted.status_code == 202, accepted.text
+    replay = _upload(api, base, writer, "service", b"service source text")
+    assert replay.json() == accepted.json()
+    document = accepted.json()["document_id"]
+    job_id = UUID(accepted.json()["job_id"])
+    assert worker.process(job_id)
+
+    detail = f"{base}/documents/{document}"
+    for headers in (writer, reader):
+        assert api.get(detail, headers=headers).status_code == 200
+        listed = api.get(f"{base}/documents", headers=headers).json()["items"]
+        assert [item["id"] for item in listed] == [document]
+        job = api.get(f"{base}/jobs/{job_id}", headers=headers)
+        assert job.json()["status"] == "succeeded"
+
+    # Without the document scopes a key can neither read nor write sources.
+    assert api.get(detail, headers=catalog).status_code == 403
+    assert api.get(f"{base}/documents", headers=catalog).status_code == 403
+    assert _upload(api, base, reader, "reader", b"denied").status_code == 403
+    assert _upload(api, base, catalog, "catalog", b"denied").status_code == 403
+    denied = api.post(f"{detail}/reindex", headers={**reader, "Idempotency-Key": "r"})
+    assert denied.status_code == 403
+    assert api.delete(detail, headers=reader).status_code == 403
+
+    # Keys cannot reach another tenant's knowledge base.
+    foreign_base = f"{foreign.url}/{foreign_kb}"
+    assert _upload(api, foreign_base, writer, "foreign", b"x").status_code == 404
+    assert api.get(f"{foreign_base}/documents", headers=writer).status_code == 404
+    other_kb = _upload(api, f"{scope.url}/{foreign_kb}", writer, "kb", b"x")
+    assert other_kb.status_code == 404
+
+    reindexed = api.post(
+        f"{detail}/reindex", headers={**writer, "Idempotency-Key": "service-reindex"}
+    )
+    assert reindexed.status_code == 202, reindexed.text
+    assert worker.process(UUID(reindexed.json()["job_id"]))
+
+    # A revoked key loses write access immediately.
+    accounts.revoke(scope.owner_id, scope.workspace_id, account.id, writer_id)
+    assert _upload(api, base, writer, "revoked", b"denied").status_code == 401
+    assert api.delete(detail, headers=writer).status_code == 401
+
+    assert api.delete(detail, headers=owner).status_code == 204
+    jobs: list[UUID] = []
+    worker.dispatch(jobs.append)
+    for queued in jobs:
+        worker.process(queued)
+    assert api.delete(base, headers=owner).status_code == 204

@@ -4,7 +4,12 @@ from typing import Literal
 from uuid import UUID
 
 type ServiceScope = Literal[
-    "workspace:read", "members:read", "knowledge_bases:read", "retrieval:query"
+    "workspace:read",
+    "members:read",
+    "knowledge_bases:read",
+    "retrieval:query",
+    "documents:read",
+    "documents:write",
 ]
 type ServiceAccountStatus = Literal["active", "suspended"]
 

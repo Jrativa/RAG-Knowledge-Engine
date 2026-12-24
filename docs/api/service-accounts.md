@@ -26,8 +26,9 @@ can be null or up to 1,000 characters. Set `description` to null to clear it.
 Account status is `active` or `suspended`.
 
 The API accepts the `workspace:read`, `members:read`,
-`knowledge_bases:read`, and `retrieval:query` scopes. Every role holds
-all four, so an Owner or Admin can delegate any of them.
+`knowledge_bases:read`, `retrieval:query`, `documents:read`, and
+`documents:write` scopes. Every role except Viewer holds all six, and a
+Viewer lacks `documents:write`. An Owner or Admin can delegate any of them.
 An account ceiling can be empty. A key needs a nonempty subset of the
 account ceiling, and the issuer must hold each delegated permission.
 Keys expire after 30 days by default, with an allowed lifetime of 1–90
@@ -45,6 +46,8 @@ revocable, and repeating the revoke returns 204 while the key is visible.
 | `GET /v1/workspaces/{workspace_id}/members` | Bound roster with `members:read` |
 | `GET /v1/workspaces/{workspace_id}/knowledge-bases` and the knowledge base, retrieval settings, indexing configuration, and profile history reads | Bound workspace with `knowledge_bases:read` |
 | `POST /v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}/retrieve` and `/generate` | Bound workspace with both `knowledge_bases:read` and `retrieval:query` |
+| `GET .../knowledge-bases/{kb_id}/documents`, `/documents/{document_id}`, and `/jobs/{job_id}` | Bound workspace with `knowledge_bases:read` and `documents:read` |
+| `POST .../documents`, `POST .../documents/{document_id}/reindex`, and `DELETE .../documents/{document_id}` | The read scopes above plus `documents:write` |
 
 A service account has zero human roles. Its key grants the intersection
 of its issued scopes and the account's current ceiling. A scope reduction

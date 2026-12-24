@@ -20,8 +20,10 @@ def test_workspace_permission_matrix_is_explicit_and_denies_unknowns() -> None:
             "ownership:transfer",
             "knowledge_bases:read",
             "retrieval:query",
+            "documents:read",
             "knowledge_bases:create",
             "knowledge_bases:update",
+            "documents:write",
             "knowledge_bases:delete",
         },
         "admin": {
@@ -33,8 +35,10 @@ def test_workspace_permission_matrix_is_explicit_and_denies_unknowns() -> None:
             "api_keys:manage",
             "knowledge_bases:read",
             "retrieval:query",
+            "documents:read",
             "knowledge_bases:create",
             "knowledge_bases:update",
+            "documents:write",
             "knowledge_bases:delete",
         },
         "editor": {
@@ -42,14 +46,17 @@ def test_workspace_permission_matrix_is_explicit_and_denies_unknowns() -> None:
             "members:read",
             "knowledge_bases:read",
             "retrieval:query",
+            "documents:read",
             "knowledge_bases:create",
             "knowledge_bases:update",
+            "documents:write",
         },
         "viewer": {
             "workspace:read",
             "members:read",
             "knowledge_bases:read",
             "retrieval:query",
+            "documents:read",
         },
     }
     assert {permission.value for permission in Permission} == expected["owner"]

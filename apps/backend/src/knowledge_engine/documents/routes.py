@@ -24,11 +24,12 @@ from knowledge_engine.documents.storage import (
 )
 from knowledge_engine.identity.principal import Principal
 from knowledge_engine.identity.routes import AUTH_RESPONSES, PrincipalAuthenticator
+from knowledge_engine.workspaces.repository import WorkspaceActor
 from knowledge_engine.workspaces.routes import (
     PageSize,
     WorkspaceRoute,
-    human_actor_id,
     validate_postgres_text,
+    workspace_actor,
     workspace_call,
 )
 
@@ -97,14 +98,14 @@ def create_document_router(
     )
 
     @workspace_call
-    def authorize(principal: Principal, workspace: UUID, kb: UUID) -> UUID:
-        actor = human_actor_id(principal, workspace)
+    def authorize(principal: Principal, workspace: UUID, kb: UUID) -> WorkspaceActor:
+        actor = workspace_actor(principal, workspace)
         documents.authorize_upload(actor, workspace, kb)
         return actor
 
     @workspace_call
     def persist(
-        actor: UUID, workspace: UUID, kb: UUID, key: str, source: Source
+        actor: WorkspaceActor, workspace: UUID, kb: UUID, key: str, source: Source
     ) -> QueuedIngestion:
         if storage is None:
             raise HTTPException(503, "Ingestion storage unavailable")
@@ -158,7 +159,7 @@ def create_document_router(
         after: UUID | None = None,
     ) -> DocumentPage:
         rows = documents.list(
-            human_actor_id(principal, workspace_id),
+            workspace_actor(principal, workspace_id),
             workspace_id,
             kb_id,
             after,
@@ -177,7 +178,7 @@ def create_document_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> Document:
         return documents.get(
-            human_actor_id(principal, workspace_id), workspace_id, kb_id, document_id
+            workspace_actor(principal, workspace_id), workspace_id, kb_id, document_id
         )
 
     @router.get("/jobs/{job_id}")
@@ -189,7 +190,7 @@ def create_document_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> IngestionJob:
         return documents.job(
-            human_actor_id(principal, workspace_id), workspace_id, kb_id, job_id
+            workspace_actor(principal, workspace_id), workspace_id, kb_id, job_id
         )
 
     @router.post("/documents/{document_id}/reindex", status_code=202)
@@ -203,7 +204,7 @@ def create_document_router(
     ) -> QueuedIngestion:
         try:
             return documents.reindex(
-                human_actor_id(principal, workspace_id),
+                workspace_actor(principal, workspace_id),
                 workspace_id,
                 kb_id,
                 document_id,
@@ -221,7 +222,7 @@ def create_document_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> Response:
         documents.delete(
-            human_actor_id(principal, workspace_id), workspace_id, kb_id, document_id
+            workspace_actor(principal, workspace_id), workspace_id, kb_id, document_id
         )
         return Response(status_code=204, headers={"Cache-Control": "no-store"})
 

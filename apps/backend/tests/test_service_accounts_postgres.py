@@ -5,6 +5,8 @@ from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from conftest import DisposableDatabase
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from fastapi.testclient import TestClient
@@ -14,6 +16,7 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.exc import IntegrityError, ProgrammingError
 from test_identity import AUDIENCE, ISSUER, JWKS_URL, mint
 from test_identity import key_pair as key_pair
+from test_knowledge_bases_postgres import _scope
 from test_workspaces_postgres import add_human
 
 from knowledge_engine.identity import routes as identity_routes
@@ -629,3 +632,54 @@ def test_concurrent_scope_reduction_prevents_scope_escalation(
         with pytest.raises(WorkspaceForbidden, match="ceiling"):
             future.result(timeout=5)
     assert services.list_keys(owner, workspace.id, account.id, None, 10) == []
+
+
+def _downgrade(database: DisposableDatabase, revision: str) -> None:
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("KE_DB_USER", "ke_migrate")
+        env.setenv("KE_DB_PASSWORD", database.migration_password.get_secret_value())
+        command.downgrade(Config("alembic.ini"), revision)
+
+
+def test_downgrade_requires_removing_new_service_scopes(
+    database: DisposableDatabase,
+) -> None:
+    scope = _scope(database)
+    accounts = ServiceAccounts(database.runtime)
+    account = accounts.create(
+        scope.owner_id,
+        scope.workspace_id,
+        "Agent",
+        None,
+        ["knowledge_bases:read", "retrieval:query", "documents:read"],
+    )
+    key = accounts.issue(
+        scope.owner_id, scope.workspace_id, account.id, ["documents:read"], 1
+    )
+
+    with pytest.raises(ProgrammingError, match="document scopes"):
+        _downgrade(database, "0012")
+
+    accounts.update(
+        scope.owner_id,
+        scope.workspace_id,
+        account.id,
+        status=None,
+        allowed_scopes=["knowledge_bases:read", "retrieval:query"],
+    )
+    with pytest.raises(ProgrammingError, match="document scopes"):
+        _downgrade(database, "0012")
+    accounts.revoke(scope.owner_id, scope.workspace_id, account.id, key.key.id)
+    _downgrade(database, "0012")
+
+    with pytest.raises(ProgrammingError, match="retrieval scopes"):
+        _downgrade(database, "0011")
+    accounts.update(
+        scope.owner_id,
+        scope.workspace_id,
+        account.id,
+        status=None,
+        allowed_scopes=[],
+    )
+    _downgrade(database, "0011")
+    database.upgrade("head")

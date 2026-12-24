@@ -2,8 +2,10 @@
 
 Use a human Bearer access token. An active workspace member can list
 documents and inspect their metadata and jobs. Owner, Admin, and Editor
-can also upload, reindex, and delete. A service key has no document
-permission. A provisioning credential is used only for provisioning.
+can also upload, reindex, and delete. A service key for the same
+workspace can read documents and jobs with `knowledge_bases:read` and
+`documents:read`. Uploading, reindexing, and deleting also require
+`documents:write`. A provisioning credential is used only for provisioning.
 
 All routes below begin with
 `/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}`.

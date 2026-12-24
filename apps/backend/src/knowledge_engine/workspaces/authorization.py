@@ -15,6 +15,8 @@ class Permission(StrEnum):
     KNOWLEDGE_BASES_UPDATE = "knowledge_bases:update"
     KNOWLEDGE_BASES_DELETE = "knowledge_bases:delete"
     RETRIEVAL_QUERY = "retrieval:query"
+    DOCUMENTS_READ = "documents:read"
+    DOCUMENTS_WRITE = "documents:write"
 
 
 _READ_PERMISSIONS = frozenset(
@@ -23,11 +25,13 @@ _READ_PERMISSIONS = frozenset(
         Permission.MEMBERS_READ,
         Permission.KNOWLEDGE_BASES_READ,
         Permission.RETRIEVAL_QUERY,
+        Permission.DOCUMENTS_READ,
     }
 )
 _EDITOR_PERMISSIONS = _READ_PERMISSIONS | {
     Permission.KNOWLEDGE_BASES_CREATE,
     Permission.KNOWLEDGE_BASES_UPDATE,
+    Permission.DOCUMENTS_WRITE,
 }
 _ADMIN_PERMISSIONS = _EDITOR_PERMISSIONS | {
     Permission.WORKSPACE_UPDATE,
