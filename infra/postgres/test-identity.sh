@@ -4,7 +4,7 @@ umask 077
 
 scratch="$(mktemp -d)"
 suffix="${scratch##*.}"
-suffix="${suffix,,}"
+suffix="$(printf %s "$suffix" | tr "[:upper:]" "[:lower:]")"
 project="ke-identity-test-$suffix"
 environment_file="$scratch/compose.env"
 touch "$environment_file"
@@ -62,5 +62,5 @@ fi
     KE_DB_NAME="$KE_IDENTITY_TEST_DATABASE" KE_DB_USER=ke_runtime \
     KE_DB_PASSWORD="$KE_RUNTIME_PASSWORD" \
     KE_TEST_MIGRATION_PASSWORD="$KE_MIGRATION_PASSWORD" \
-    uv run --locked --no-env-file "${uv_options[@]}" pytest -m "$marker" "${pytest_options[@]}"
+    uv run --locked --no-env-file ${uv_options[@]+"${uv_options[@]}"} pytest -m "$marker" ${pytest_options[@]+"${pytest_options[@]}"}
 )
