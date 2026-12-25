@@ -30,6 +30,20 @@ adapter has no tools and supplies at most eight complete chunks totaling
 12,000 characters to the model. No model credentials are needed for dense
 retrieval.
 
+To use a server that implements the OpenAI chat completions API instead,
+such as vLLM, LM Studio, llama.cpp, LocalAI, or a hosted provider, set
+`KE_GENERATION_PROVIDER=openai_compatible`, `KE_GENERATION_OPENAI_BASE_URL`
+to the base URL that precedes `/chat/completions` (for example
+`https://api.example.com/v1`), and `KE_GENERATION_OPENAI_MODEL`. Set
+`KE_GENERATION_OPENAI_API_KEY` when the server requires a key. The API
+refuses to start with a key and a plain-HTTP URL unless the host is loopback.
+The adapter requests JSON schema output and still validates every answer and
+citation itself. A server without JSON schema support may return 4xx, which
+the API reports as an unavailable provider. A truncated or filtered completion
+is also reported as unavailable. Selecting this provider sends questions and
+evidence to that server, so review its data handling first. See
+[ADR 0015](../adr/0015-openai-compatible-generation.md).
+
 Use a human access token and the IDs from workspace and KB creation.
 
 ```sh
@@ -92,8 +106,10 @@ chunks change. The transactional index build can block ingestion writes.
 Schedule a maintenance window for large databases.
 
 Set `KE_REWRITE_OLLAMA_URL` and `KE_REWRITE_OLLAMA_MODEL` to enable the
-optional question rewriter. Choose `query_rewrite=ollama` on a request or in
-the KB retrieval settings. The rewriter gets only the question. If the
+optional question rewriter, or set `KE_REWRITE_PROVIDER=openai_compatible`
+with the matching `KE_REWRITE_OPENAI_*` variables. Choose
+`query_rewrite=ollama` on a request or in the KB retrieval settings. That value
+selects the configured rewriter whichever provider it uses. The rewriter gets only the question. If the
 provider fails or returns invalid output, the API returns HTTP 503.
 Lexical retrieval with rewriting and reranking disabled needs only the
 backend and PostgreSQL, plus already indexed documents.

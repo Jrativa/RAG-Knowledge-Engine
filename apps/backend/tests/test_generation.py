@@ -6,7 +6,8 @@ import httpx
 import pytest
 
 from knowledge_engine.core.usage import TokenUsage
-from knowledge_engine.generation.ollama import GenerationSettings, OllamaGenerator
+from knowledge_engine.generation.ollama import OllamaGenerator
+from knowledge_engine.generation.providers import GenerationSettings
 from knowledge_engine.generation.service import GenerationUnavailable
 from knowledge_engine.retrieval.models import Citation, SearchHit
 

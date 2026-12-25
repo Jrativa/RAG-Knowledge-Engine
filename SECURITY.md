@@ -59,5 +59,8 @@ storage and worker capacity, so grant it only to ingestion integrations.
 `evaluations:write` runs synchronous evaluations that hold an API process
 slot and call providers, so grant it only to trusted CI or quality tooling. Generation
 sends bounded source content and the question to the operator-configured
-Ollama origin. Keep its network and logs private. See the
+Ollama origin or OpenAI-compatible endpoint. Keep that network and its logs
+private, and review a hosted provider's data retention before enabling it.
+Provider API keys are read from the environment, never logged, and refused
+over plain HTTP to a non-loopback host. See the
 [retrieval design](docs/adr/0009-dense-retrieval-and-reranking.md).

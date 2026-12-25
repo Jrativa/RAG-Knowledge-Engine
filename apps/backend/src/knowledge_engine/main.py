@@ -15,7 +15,7 @@ from knowledge_engine.documents.storage import S3Storage, SourceStorage, Storage
 from knowledge_engine.evaluation.pricing import EvaluationPricing
 from knowledge_engine.evaluation.routes import create_evaluation_router
 from knowledge_engine.evaluation.runner import EvaluationRunner
-from knowledge_engine.generation.ollama import GenerationSettings, OllamaGenerator
+from knowledge_engine.generation.providers import GenerationSettings, create_generator
 from knowledge_engine.generation.service import Generator
 from knowledge_engine.identity.config import AuthSettings
 from knowledge_engine.identity.routes import (
@@ -33,7 +33,7 @@ from knowledge_engine.retrieval.providers import (
     Reranker,
 )
 from knowledge_engine.retrieval.repository import CandidateSearch
-from knowledge_engine.retrieval.rewrite import OllamaQueryRewriter, RewriteSettings
+from knowledge_engine.retrieval.rewrite import RewriteSettings, create_rewriter
 from knowledge_engine.retrieval.routes import create_retrieval_router
 from knowledge_engine.retrieval.service import Retrieval
 from knowledge_engine.service_accounts.routes import create_service_account_router
@@ -90,13 +90,9 @@ def create_app(
     if reranker is None and settings.reranker_enabled:
         reranker = LocalCrossEncoder()
     if generator is None:
-        generation_settings = GenerationSettings()
-        if generation_settings.ollama_url and generation_settings.ollama_model:
-            generator = OllamaGenerator(generation_settings)
+        generator = create_generator(GenerationSettings())
     if query_rewriter is None:
-        rewrite_settings = RewriteSettings()
-        if rewrite_settings.ollama_url and rewrite_settings.ollama_model:
-            query_rewriter = OllamaQueryRewriter(rewrite_settings)
+        query_rewriter = create_rewriter(RewriteSettings())
     encoder = query_encoder or LocalQueryEncoder()
     retrieval = Retrieval(
         KnowledgeBases(engine),
