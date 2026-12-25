@@ -1,13 +1,21 @@
-.PHONY: sync check integration integration-identity integration-workspaces integration-service-accounts integration-provisioning integration-isolation integration-knowledge-bases integration-ingestion integration-retrieval integration-evaluation benchmark-retrieval
+.PHONY: sync check openapi integration integration-identity integration-workspaces integration-service-accounts integration-provisioning integration-isolation integration-knowledge-bases integration-ingestion integration-retrieval integration-evaluation benchmark-retrieval
 
 sync:
 	cd apps/backend && uv sync --locked
+	cd clients/python && uv sync --locked
 
 check: sync
 	cd apps/backend && uv run --locked ruff check .
 	cd apps/backend && uv run --locked ruff format --check .
 	cd apps/backend && uv run --locked mypy src migrations tests
 	cd apps/backend && uv run --locked pytest -m 'not integration'
+	cd clients/python && uv run --locked ruff check .
+	cd clients/python && uv run --locked ruff format --check .
+	cd clients/python && uv run --locked mypy src tests
+	cd clients/python && uv run --locked pytest
+
+openapi: sync
+	cd apps/backend && uv run --locked --no-env-file python -m knowledge_engine.core.openapi ../../docs/api/openapi.json
 
 integration: sync
 	cd apps/backend && uv --quiet run --locked $(if $(wildcard .env),--env-file ../../.env) pytest -m 'integration and not identity_integration and not workspace_integration and not service_integration and not provisioning_integration and not isolation_integration and not knowledge_base_integration and not ingestion_integration and not retrieval_integration and not retrieval_benchmark and not evaluation_integration'

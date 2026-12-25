@@ -22,6 +22,7 @@ dependencies = [
 [dependency-groups]
 embeddings = ["sentence-transformers==5.1.2", "torch==2.9.1"]
 dev = [
+    "knowledge-engine-client",
     "mypy==2.4.1",
     "pytest==9.2.0",
     "ruff==0.17.6",
@@ -32,6 +33,7 @@ package = true
 
 [tool.uv.sources]
 torch = {index = "pytorch-cpu"}
+knowledge-engine-client = {path = "../../clients/python", editable = true}
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

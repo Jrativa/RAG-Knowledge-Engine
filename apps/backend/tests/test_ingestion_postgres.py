@@ -2,17 +2,24 @@ import importlib
 import os
 from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from time import monotonic, sleep
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from celery.contrib.testing.worker import start_worker  # type: ignore[import-untyped]
 from conftest import DisposableDatabase
 from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from fastapi.testclient import TestClient
 from jwt import PyJWK
+from knowledge_engine_client import (
+    ConflictError,
+    KnowledgeEngine,
+    NotFoundError,
+    PermissionDeniedError,
+)
 from pydantic import SecretStr
 from sqlalchemy import text
 from test_document_processing import INDEXING, FakeModel
@@ -481,3 +488,87 @@ def test_remote_character_profile_indexes_and_retrieves(
             f"{base}/retrieve", headers=owner, json={"query": "owl"}
         )
         assert retrieval.status_code == 200
+
+
+class _InProcess(httpx.BaseTransport):
+    """Route client requests to the in-process app, leaving it open on close."""
+
+    def __init__(self, api: TestClient) -> None:
+        self.api = api
+
+    def handle_request(self, request: httpx.Request) -> httpx.Response:
+        transport: httpx.BaseTransport = self.api._transport
+        return transport.handle_request(request)
+
+
+def test_python_client_ingests_and_retrieves_with_a_service_key(
+    database: DisposableDatabase,
+    worker: IngestionWorker,
+    api: TestClient,
+    key_pair: tuple[RSAPrivateKey, PyJWK],
+) -> None:
+    scope, foreign = _scope(database), _scope(database)
+    owner = _human(key_pair[0], scope.owner_subject)
+    other = _human(key_pair[0], foreign.owner_subject)
+    indexing = replace(
+        INDEXING, chunk_size=200, chunk_overlap=0, chunk_unit="characters"
+    )
+    settings = {"name": "Client", "indexing_config": asdict(indexing)}
+    kb = api.post(scope.url, headers=owner, json=settings).json()["id"]
+    foreign_kb = api.post(foreign.url, headers=other, json=settings).json()["id"]
+
+    accounts = ServiceAccounts(database.runtime)
+    scopes: list[ServiceScope] = [
+        "knowledge_bases:read",
+        "retrieval:query",
+        "documents:read",
+        "documents:write",
+    ]
+    account = accounts.create(scope.owner_id, scope.workspace_id, "SDK", None, scopes)
+
+    def engine(granted: list[ServiceScope]) -> KnowledgeEngine:
+        issued = accounts.issue(
+            scope.owner_id, scope.workspace_id, account.id, granted, 1
+        )
+        return KnowledgeEngine(
+            "https://testserver", issued.api_key, transport=_InProcess(api)
+        )
+
+    with engine(scopes) as client, engine(["knowledge_bases:read"]) as catalog:
+        profile = client.me()
+        assert "workspace_id" in profile
+        assert profile["workspace_id"] == str(scope.workspace_id)
+        assert [
+            base["id"] for base in client.iter_knowledge_bases(scope.workspace_id)
+        ] == [kb]
+
+        queued = client.upload_document(
+            scope.workspace_id,
+            kb,
+            "falcons.txt",
+            b"Peregrine falcons dive faster than any other bird.",
+            idempotency_key="sdk-upload",
+        )
+        assert worker.process(UUID(queued["job_id"]))
+        job = client.wait_for_job(scope.workspace_id, kb, queued["job_id"])
+        assert job["status"] == "succeeded"
+        document = client.get_document(scope.workspace_id, kb, queued["document_id"])
+        assert document["state"] == "ready"
+
+        found = client.retrieve(
+            scope.workspace_id, kb, "peregrine falcons", strategy="lexical"
+        )
+        assert found["hits"][0]["citation"]["document_id"] == queued["document_id"]
+
+        with pytest.raises(ConflictError):
+            client.upload_document(
+                scope.workspace_id,
+                kb,
+                "falcons.txt",
+                b"Different bytes",
+                idempotency_key="sdk-upload",
+            )
+        with pytest.raises(PermissionDeniedError):
+            catalog.upload_document(scope.workspace_id, kb, "x.txt", b"text")
+        with pytest.raises(NotFoundError):
+            client.list_documents(foreign.workspace_id, foreign_kb)

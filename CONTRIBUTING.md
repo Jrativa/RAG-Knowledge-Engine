@@ -14,8 +14,12 @@ lockfile.
 make check
 ```
 
-This installs the locked environment and runs Ruff lint and format checks,
-mypy, and the unit suite. From `apps/backend`, use `uv run --locked ruff format .`
+This installs the locked environments and runs Ruff lint and format checks,
+mypy, and the unit suites for the backend and the
+[Python client](clients/python/README.md). It also fails when the committed
+[OpenAPI contract](docs/api/openapi.json) is out of date. After changing a
+route or an API model, run `make openapi` and review the diff against the
+[versioning policy](docs/api/versioning.md). From `apps/backend`, use `uv run --locked ruff format .`
 to format Python files.
 
 Run integration tests against a local development database started by the

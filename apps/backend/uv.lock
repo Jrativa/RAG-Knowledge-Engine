@@ -561,6 +561,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "knowledge-engine-client" },
     { name = "mypy" },
     { name = "pytest" },
     { name = "ruff" },
@@ -590,6 +591,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "knowledge-engine-client", editable = "../../clients/python" },
     { name = "mypy", specifier = "==2.4.1" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "ruff", specifier = "==0.17.6" },
@@ -597,6 +599,24 @@ dev = [
 embeddings = [
     { name = "sentence-transformers", specifier = "==5.1.2" },
     { name = "torch", specifier = "==2.9.1", index = "https://download.pytorch.org/whl/cpu" },
+]
+
+[[package]]
+name = "knowledge-engine-client"
+version = "0.0.1"
+source = { editable = "../../clients/python" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.28,<1" }]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "mypy", specifier = "==2.4.1" },
+    { name = "pytest", specifier = "==9.2.0" },
+    { name = "ruff", specifier = "==0.17.6" },
 ]
 
 [[package]]

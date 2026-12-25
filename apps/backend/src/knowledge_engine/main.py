@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from knowledge_engine.core.config import DatabaseSettings, Settings
 from knowledge_engine.core.database import create_database_engine, database_is_ready
 from knowledge_engine.core.logging import configure_logging
+from knowledge_engine.core.openapi import API_VERSION, operation_id
 from knowledge_engine.documents.processing import (
     EmbeddingCatalog,
     RemoteEmbeddingModel,
@@ -86,7 +87,16 @@ def create_app(
             evaluation_runner.close()
             engine.dispose()
 
-    app = FastAPI(title="Knowledge Engine", lifespan=lifespan)
+    app = FastAPI(
+        title="Knowledge Engine",
+        version=API_VERSION,
+        description=(
+            "Multi-tenant knowledge and retrieval API. Paths under /v1 follow "
+            "the compatibility policy in docs/api/versioning.md."
+        ),
+        lifespan=lifespan,
+        generate_unique_id_function=operation_id,
+    )
     authenticate = create_principal_authenticator(
         engine, auth_settings if auth_settings is not None else AuthSettings()
     )

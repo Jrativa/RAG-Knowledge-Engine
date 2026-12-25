@@ -68,6 +68,11 @@ pipelines, and agents do not need a human token. See the
 [ADR 0013](docs/adr/0013-service-document-scopes.md), and
 [ADR 0014](docs/adr/0014-service-evaluation-scopes.md).
 
+The committed [OpenAPI contract](docs/api/openapi.json) describes `/v1` and
+follows the [versioning policy](docs/api/versioning.md). The typed
+[Python client](clients/python/README.md) wraps ingestion, retrieval,
+generation, evaluations, and provisioning for integrations.
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment
@@ -83,7 +88,7 @@ curl --fail http://127.0.0.1:8000/health/ready
 
 The application binds to loopback on port `8000` and PostgreSQL on port
 `55432` by default. Change `KE_API_HOST_PORT` or `KE_DB_HOST_PORT` in `.env`
-if there is a local port conflict. OpenAPI is available at
+if there is a local port conflict. The running server's OpenAPI is at
 `http://127.0.0.1:8000/openapi.json` and interactive documentation at
 `http://127.0.0.1:8000/docs`. Both health endpoints return
 `{"status":"ok"}` on success. Liveness checks the API process. Readiness
