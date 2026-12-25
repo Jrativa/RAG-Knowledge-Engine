@@ -24,7 +24,7 @@ from knowledge_engine.identity.routes import AUTH_RESPONSES, PrincipalAuthentica
 from knowledge_engine.workspaces.routes import (
     PageSize,
     WorkspaceRoute,
-    human_actor_id,
+    workspace_actor,
     workspace_call,
 )
 
@@ -45,7 +45,7 @@ def create_evaluation_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> Evaluations:
         return Evaluations(
-            engine, human_actor_id(principal, workspace_id), workspace_id, kb_id
+            engine, workspace_actor(principal, workspace_id), workspace_id, kb_id
         )
 
     scoped = Depends(workspace_call(repository))

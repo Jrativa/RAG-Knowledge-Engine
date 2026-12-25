@@ -27,4 +27,5 @@ unchanged.
 Consequences: an ingestion key can consume storage and worker capacity in
 its workspace, and nothing limits its upload rate yet. Uploads record no
 author, as before. Downgrading to 0012 fails while an account or a live key
-still holds a document scope. Evaluation by service keys remains future work.
+still holds a document scope. [ADR 0014](0014-service-evaluation-scopes.md)
+adds evaluation scopes.

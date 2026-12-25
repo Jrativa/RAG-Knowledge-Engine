@@ -28,6 +28,7 @@ from knowledge_engine.knowledge_bases.repository import KnowledgeBases
 from knowledge_engine.main import create_app
 from knowledge_engine.retrieval.models import SearchHit
 from knowledge_engine.retrieval.providers import DENSE_IDENTITY
+from knowledge_engine.service_accounts.models import ServiceScope
 from knowledge_engine.service_accounts.repository import ServiceAccounts
 from knowledge_engine.workspaces.repository import Workspaces, workspace_transaction
 
@@ -396,3 +397,114 @@ def test_provider_failure_and_revocation_are_distinct(
     assert client.post(runs, headers=headers, json=body).status_code == 404
     assert len(client.get(runs, headers=owner).json()) == 2
     assert client.get(runs, headers=headers).status_code == 404
+
+
+def test_scoped_service_keys_publish_run_and_read_evaluations(
+    database: DisposableDatabase,
+    api: tuple[TestClient, Encoder, Generator],
+    key_pair: tuple[RSAPrivateKey, PyJWK],
+) -> None:
+    client, encoder, generator = api
+    scope, foreign = _scope(database), _scope(database)
+    bases = KnowledgeBases(database.runtime)
+    kb = bases.create(
+        scope.owner_id,
+        scope.workspace_id,
+        "Service evaluated",
+        None,
+        INDEXING,
+        RetrievalConfig(5),
+    )
+    foreign_kb = bases.create(
+        foreign.owner_id,
+        foreign.workspace_id,
+        "Foreign",
+        None,
+        INDEXING,
+        RetrievalConfig(5),
+    )
+    doc = _seed(database, scope.workspace_id, kb.id, "rotate key service", _VECTOR)
+    base = f"{scope.url}/{kb.id}"
+    datasets, runs = f"{base}/evaluation-datasets", f"{base}/evaluations"
+
+    accounts = ServiceAccounts(database.runtime)
+    writer_scopes: list[ServiceScope] = [
+        "knowledge_bases:read",
+        "retrieval:query",
+        "evaluations:read",
+        "evaluations:write",
+    ]
+    account = accounts.create(
+        scope.owner_id, scope.workspace_id, "CI", None, writer_scopes
+    )
+
+    def key(granted: list[ServiceScope]) -> tuple[UUID, dict[str, str]]:
+        issued = accounts.issue(
+            scope.owner_id, scope.workspace_id, account.id, granted, 1
+        )
+        return issued.key.id, {"Authorization": f"Bearer {issued.api_key}"}
+
+    writer_id, writer = key(writer_scopes)
+    _, reader = key(["knowledge_bases:read", "evaluations:read"])
+    _, no_search = key(
+        ["knowledge_bases:read", "evaluations:read", "evaluations:write"]
+    )
+
+    payload = {"name": "CI", **_dataset(doc)}
+    created = client.post(datasets, headers=writer, json=payload)
+    assert created.status_code == 201, created.text
+    dataset_id = created.json()["dataset_id"]
+    versions = f"{datasets}/{dataset_id}/versions"
+
+    def publish(_: int) -> int:
+        response = client.post(
+            versions, headers=writer, json={"expected_version": 1, **_dataset(doc)}
+        )
+        return int(response.status_code)
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(publish, range(2))) == [201, 409]
+
+    body = {
+        "dataset_id": dataset_id,
+        "dataset_version": 2,
+        "configurations": [
+            {"name": "dense", "kind": "retrieval", "strategy": "dense", "top_k": 1},
+            {"name": "context", "kind": "long_context"},
+        ],
+    }
+    encoder_calls, generator_calls = encoder.calls, generator.calls
+    for headers in (reader, no_search):
+        assert client.post(runs, headers=headers, json=body).status_code == 403
+    assert (encoder.calls, generator.calls) == (encoder_calls, generator_calls)
+    assert (
+        client.post(
+            datasets, headers=reader, json={"name": "x", **_dataset(doc)}
+        ).status_code
+        == 403
+    )
+
+    ran = client.post(runs, headers=writer, json=body)
+    assert ran.status_code == 201, ran.text
+    report_id = ran.json()["id"]
+    assert encoder.calls == encoder_calls + 1
+    assert generator.calls == generator_calls + 1
+    for headers in (writer, reader):
+        assert [item["id"] for item in client.get(runs, headers=headers).json()] == [
+            report_id
+        ]
+        assert client.get(f"{runs}/{report_id}", headers=headers).status_code == 200
+        assert client.get(f"{versions}/2", headers=headers).status_code == 200
+        assert client.get(datasets, headers=headers).json()[0]["latest_version"] == 2
+
+    foreign_base = f"{foreign.url}/{foreign_kb.id}"
+    assert client.get(f"{foreign_base}/evaluations", headers=writer).status_code == 404
+    assert (
+        client.get(
+            f"{scope.url}/{foreign_kb.id}/evaluations", headers=writer
+        ).status_code
+        == 404
+    )
+
+    accounts.revoke(scope.owner_id, scope.workspace_id, account.id, writer_id)
+    assert client.post(runs, headers=writer, json=body).status_code == 401

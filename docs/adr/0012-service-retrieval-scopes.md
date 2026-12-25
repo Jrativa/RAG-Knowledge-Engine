@@ -34,5 +34,5 @@ workspace, and `/generate` sends that text to the configured provider.
 Issue such keys only to trusted integrations, and use short lifetimes and
 rotation. Downgrading to 0011 fails while an account or a live key still
 holds a new scope. Revoked and expired keys keep their recorded scopes.
-[ADR 0013](0013-service-document-scopes.md) adds document scopes.
-Evaluation by service keys remains future work.
+[ADR 0013](0013-service-document-scopes.md) and
+[ADR 0014](0014-service-evaluation-scopes.md) add document and evaluation scopes.

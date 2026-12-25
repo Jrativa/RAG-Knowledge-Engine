@@ -1,6 +1,6 @@
 import hashlib
 import json
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from time import monotonic
 from uuid import UUID
@@ -16,6 +16,7 @@ from knowledge_engine.evaluation.models import (
     Report,
     ReportSummary,
 )
+from knowledge_engine.identity.principal import ServicePrincipal
 from knowledge_engine.retrieval.models import Citation, SearchHit
 from knowledge_engine.workspaces.authorization import Permission
 from knowledge_engine.workspaces.models import (
@@ -24,11 +25,21 @@ from knowledge_engine.workspaces.models import (
     WorkspaceNotFound,
 )
 from knowledge_engine.workspaces.repository import (
+    WorkspaceActor,
+    require_service_scope,
     require_workspace_action,
     workspace_transaction,
 )
 
 _SCOPE = "workspace_id = :workspace AND knowledge_base_id = :kb"
+_SERVICE_READ = (Permission.KNOWLEDGE_BASES_READ, Permission.EVALUATIONS_READ)
+# Running an evaluation also retrieves, so writes need retrieval:query.
+_SERVICE_WRITE = (
+    Permission.KNOWLEDGE_BASES_READ,
+    Permission.RETRIEVAL_QUERY,
+    Permission.EVALUATIONS_READ,
+    Permission.EVALUATIONS_WRITE,
+)
 
 
 class EvaluationDeadlineExceeded(Exception):
@@ -44,7 +55,9 @@ def digest(payload: object) -> str:
 
 
 class Evaluations:
-    def __init__(self, engine: Engine, actor: UUID, workspace: UUID, kb: UUID) -> None:
+    def __init__(
+        self, engine: Engine, actor: WorkspaceActor, workspace: UUID, kb: UUID
+    ) -> None:
         self.engine = engine
         self.actor = actor
         self.workspace = workspace
@@ -54,9 +67,12 @@ class Evaluations:
     @contextmanager
     def _transaction(self, *, write: bool = False) -> Iterator[Connection]:
         with workspace_transaction(self.engine, self.actor, self.workspace) as conn:
-            require_workspace_action(
-                conn, self.workspace, Permission.KNOWLEDGE_BASES_READ, write=False
-            )
+            if isinstance(self.actor, ServicePrincipal):
+                self._authorize_service(conn, self.actor, write=write)
+            else:
+                require_workspace_action(
+                    conn, self.workspace, Permission.KNOWLEDGE_BASES_READ, write=False
+                )
             if (
                 conn.scalar(
                     text(
@@ -68,7 +84,7 @@ class Evaluations:
                 is None
             ):
                 raise WorkspaceNotFound("Knowledge base not found")
-            if write:
+            if write and not isinstance(self.actor, ServicePrincipal):
                 require_workspace_action(
                     conn, self.workspace, Permission.KNOWLEDGE_BASES_UPDATE, write=True
                 )
@@ -83,6 +99,29 @@ class Evaluations:
                         "Insufficient workspace permissions"
                     ) from None
                 raise
+
+    def _authorize_service(
+        self, conn: Connection, actor: ServicePrincipal, *, write: bool
+    ) -> None:
+        if actor.workspace_id != self.workspace:
+            raise WorkspaceNotFound("Workspace not found")
+        for scope in _SERVICE_WRITE if write else _SERVICE_READ:
+            require_service_scope(conn, self.workspace, scope)
+        # Lock the workspace and account like the human write path does, so
+        # dataset publications serialize and revocation cannot interleave.
+        if write and not conn.scalar(
+            text(
+                "SELECT knowledge_engine.service_write_allows("
+                ":workspace, CAST(:scopes AS text[]))"
+            ),
+            {"workspace": self.workspace, "scopes": [s.value for s in _SERVICE_WRITE]},
+        ):
+            raise WorkspaceForbidden("Insufficient workspace permissions")
+
+    def _recheck_empty(self, conn: Connection, records: Sequence[object]) -> None:
+        # RLS hides rows from a key revoked mid-request; report that instead.
+        if not records and isinstance(self.actor, ServicePrincipal):
+            self._authorize_service(conn, self.actor, write=False)
 
     def _corpus(
         self, conn: Connection, docs: list[UUID], *, lock: bool = False
@@ -200,7 +239,9 @@ class Evaluations:
                 """),
                 {**self.scope, "after": after, "limit": limit},
             )
-            return [Dataset.model_validate(row) for row in rows.mappings()]
+            datasets = [Dataset.model_validate(row) for row in rows.mappings()]
+            self._recheck_empty(conn, datasets)
+            return datasets
 
     def version(
         self, dataset: UUID, version: int, *, write: bool = False
@@ -301,7 +342,9 @@ class Evaluations:
                 ),
                 {**self.scope, "after": after, "limit": limit},
             )
-            return [ReportSummary.model_validate(row) for row in rows.mappings()]
+            reports = [ReportSummary.model_validate(row) for row in rows.mappings()]
+            self._recheck_empty(conn, reports)
+            return reports
 
     def report(self, report_id: UUID) -> Report:
         with self._transaction() as conn:

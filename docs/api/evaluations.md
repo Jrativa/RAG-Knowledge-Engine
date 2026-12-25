@@ -3,7 +3,9 @@
 Evaluation routes are scoped to a workspace and knowledge base. A human
 workspace member with knowledge-base read permission may list, inspect and
 export records. Dataset creation, version publication and evaluation runs
-require knowledge-base update permission.
+require knowledge-base update permission. A service key for the same
+workspace can read with `knowledge_bases:read` and `evaluations:read`.
+Writes and runs also require `retrieval:query` and `evaluations:write`.
 
 All paths below start with `/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}`.
 

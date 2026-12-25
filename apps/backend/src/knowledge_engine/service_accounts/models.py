@@ -10,6 +10,8 @@ type ServiceScope = Literal[
     "retrieval:query",
     "documents:read",
     "documents:write",
+    "evaluations:read",
+    "evaluations:write",
 ]
 type ServiceAccountStatus = Literal["active", "suspended"]
 

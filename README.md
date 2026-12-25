@@ -60,11 +60,13 @@ See the [evaluation API walkthrough](docs/api/evaluations.md).
 
 Service keys can read knowledge bases and run retrieval and generation
 with the `knowledge_bases:read` and `retrieval:query` scopes, and ingest
-documents with `documents:read` and `documents:write`, so SaaS backends
-and agents do not need a human token. See the
+documents with `documents:read` and `documents:write`, and run evaluations
+with `evaluations:read` and `evaluations:write`, so SaaS backends, CI
+pipelines, and agents do not need a human token. See the
 [service accounts API](docs/api/service-accounts.md) and
 [ADR 0012](docs/adr/0012-service-retrieval-scopes.md) and
-[ADR 0013](docs/adr/0013-service-document-scopes.md).
+[ADR 0013](docs/adr/0013-service-document-scopes.md), and
+[ADR 0014](docs/adr/0014-service-evaluation-scopes.md).
 
 ## Run locally with Docker Compose
 

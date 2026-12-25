@@ -651,11 +651,27 @@ def test_downgrade_requires_removing_new_service_scopes(
         scope.workspace_id,
         "Agent",
         None,
-        ["knowledge_bases:read", "retrieval:query", "documents:read"],
+        [
+            "knowledge_bases:read",
+            "retrieval:query",
+            "documents:read",
+            "evaluations:read",
+        ],
     )
     key = accounts.issue(
         scope.owner_id, scope.workspace_id, account.id, ["documents:read"], 1
     )
+
+    with pytest.raises(ProgrammingError, match="evaluation scopes"):
+        _downgrade(database, "0013")
+    accounts.update(
+        scope.owner_id,
+        scope.workspace_id,
+        account.id,
+        status=None,
+        allowed_scopes=["knowledge_bases:read", "retrieval:query", "documents:read"],
+    )
+    _downgrade(database, "0013")
 
     with pytest.raises(ProgrammingError, match="document scopes"):
         _downgrade(database, "0012")

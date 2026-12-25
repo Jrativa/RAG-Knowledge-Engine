@@ -443,6 +443,7 @@ _SCOPE_FUNCTIONS = {
     "create_owned_workspace",
     "transfer_workspace_owner",
     "service_key_write_allowed",
+    "service_write_allows",
     "service_key_candidate",
     "service_context_scopes",
     "provisioning_candidate",
