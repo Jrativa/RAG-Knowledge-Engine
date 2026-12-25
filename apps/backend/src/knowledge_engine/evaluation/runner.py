@@ -34,6 +34,7 @@ from knowledge_engine.generation.service import (
 )
 from knowledge_engine.retrieval.models import (
     MetadataFilters,
+    ModelIdentity,
     QueryExceedsTokenWindow,
     RetrievalResult,
     RetrievalUnavailable,
@@ -161,8 +162,12 @@ class EvaluationRunner:
                 None,
                 hits,
             )
+        encoder = self.retrieval.encoder_for(profile.config)
+        embedding = encoder.identity if encoder is not None else None
         experiments = [
-            self._experiment(repository, version, indexing, config, context, deadline)
+            self._experiment(
+                repository, version, indexing, config, context, deadline, embedding
+            )
             for config in request.configurations
         ]
         payload: dict[str, object] = {
@@ -188,6 +193,7 @@ class EvaluationRunner:
         config: Experiment,
         context: RetrievalResult | None,
         deadline: float,
+        embedding: ModelIdentity | None,
     ) -> dict[str, object]:
         started = monotonic()
         snapshots: list[dict[str, object]] = []
@@ -214,12 +220,13 @@ class EvaluationRunner:
                 operation_usage[stage].extend(counts)
             failed += row[0]["error"] is not None
 
-        encoder = self.retrieval.encoder
         reranker = self.retrieval.reranker
         rewriter = self.retrieval.rewriter
         models = {
-            "embedding": asdict(encoder.identity)
-            if config.kind != "long_context" and config.strategy != "lexical"
+            "embedding": asdict(embedding)
+            if embedding is not None
+            and config.kind != "long_context"
+            and config.strategy != "lexical"
             else None,
             "reranker": asdict(reranker.identity)
             if config.kind != "long_context"

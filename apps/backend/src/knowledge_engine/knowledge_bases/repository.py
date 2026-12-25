@@ -38,11 +38,13 @@ _KB_COLUMNS = (
 _PROFILE_COLUMNS = (
     "workspace_id, knowledge_base_id, version, embedding_model_id, "
     "embedding_model_revision, embedding_dimensions, "
-    "chunk_size, chunk_overlap, created_at"
+    "chunk_size, chunk_overlap, chunk_unit, created_at"
 )
 _KB_SCOPE = "WHERE workspace_id = :workspace AND id = :kb"
 _PROFILE_SCOPE = "WHERE workspace_id = :workspace AND knowledge_base_id = :kb"
-_VERSION_VALUES = ":model_id, :revision, :dimensions, :chunk_size, :chunk_overlap"
+_VERSION_VALUES = (
+    ":model_id, :revision, :dimensions, :chunk_size, :chunk_overlap, :chunk_unit"
+)
 
 
 def _kb(row: Row[Any] | None) -> KnowledgeBase:
@@ -72,6 +74,7 @@ def _profile(row: Row[Any] | None) -> IndexingProfile:
             row.embedding_dimensions,
             row.chunk_size,
             row.chunk_overlap,
+            row.chunk_unit,
         ),
         created_at=row.created_at.astimezone(UTC),
     )
@@ -96,6 +99,7 @@ def _version_params(config: IndexingConfig) -> dict[str, str | int]:
         "dimensions": config.embedding_dimensions,
         "chunk_size": config.chunk_size,
         "chunk_overlap": config.chunk_overlap,
+        "chunk_unit": config.chunk_unit,
     }
 
 

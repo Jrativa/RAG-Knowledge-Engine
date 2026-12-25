@@ -32,4 +32,5 @@ responses do not work yet. The knowledge base value `query_rewrite=ollama`
 now means "the configured rewriter", and a provider-neutral name is left for
 a later migration. Embeddings still use the pinned local Sentence
 Transformers model, because chunking depends on its tokenizer. Remote
-embedding providers need a separate decision.
+embedding providers are covered by
+[ADR 0016](0016-remote-embeddings-and-character-chunks.md).

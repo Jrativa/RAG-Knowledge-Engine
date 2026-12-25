@@ -50,16 +50,21 @@ A knowledge base starts at indexing version 1.
     "embedding_model_revision": "2026-a",
     "embedding_dimensions": 384,
     "chunk_size": 256,
-    "chunk_overlap": 32
+    "chunk_overlap": 32,
+    "chunk_unit": "tokens"
   },
   "retrieval_config": {"top_k": 10}
 }
 ```
 
 Model ID and revision are provider-neutral identifiers, each 1–255
-characters. Dimensions range from 1 to 65,536. Chunk size and overlap
-are measured in tokens. Chunk size ranges from 1 to 8,192, and overlap
-must be nonnegative and smaller than chunk size. Retrieval `top_k`
+characters. Dimensions range from 1 to 65,536. `chunk_unit` is `tokens`
+(the default) or `characters` and sets the unit for chunk size and overlap.
+Token chunks need the model's own tokenizer. Character chunks split at
+paragraph, line, sentence, and word boundaries and work with any model.
+Chunk size ranges from 1 to 8,192, and overlap must be nonnegative and
+smaller than chunk size. Changing the unit means publishing a new profile
+and reindexing. Retrieval `top_k`
 ranges from 1 to 100 and defaults to 10 on creation. Ranking defaults to
 `dense` and can be set to `reranked`. Updates that supply only `top_k`
 preserve the current ranking mode. See the [retrieval API](retrieval.md).

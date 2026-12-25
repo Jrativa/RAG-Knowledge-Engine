@@ -6,6 +6,7 @@ from uuid import UUID
 type RankingMode = Literal["dense", "reranked"]
 type RetrievalStrategy = Literal["dense", "lexical", "hybrid"]
 type QueryRewrite = Literal["none", "ollama"]
+type ChunkUnit = Literal["tokens", "characters"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +35,7 @@ class IndexingConfig:
     embedding_dimensions: int
     chunk_size: int
     chunk_overlap: int
+    chunk_unit: ChunkUnit = "tokens"
 
 
 @dataclass(frozen=True, slots=True)

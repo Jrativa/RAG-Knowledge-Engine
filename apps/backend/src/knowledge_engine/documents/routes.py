@@ -16,6 +16,7 @@ from knowledge_engine.documents.models import (
     QueuedIngestion,
     Source,
 )
+from knowledge_engine.documents.processing import EmbeddingCatalog
 from knowledge_engine.documents.repository import Documents, UnsupportedIndexingProfile
 from knowledge_engine.documents.storage import (
     MAX_SOURCE_BYTES,
@@ -87,9 +88,12 @@ async def _read_source(request: Request) -> Source:
 
 
 def create_document_router(
-    engine: Engine, authenticate: PrincipalAuthenticator, storage: SourceStorage | None
+    engine: Engine,
+    authenticate: PrincipalAuthenticator,
+    storage: SourceStorage | None,
+    embeddings: EmbeddingCatalog,
 ) -> APIRouter:
-    documents = Documents(engine)
+    documents = Documents(engine, embeddings)
     router = APIRouter(
         prefix="/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}",
         route_class=WorkspaceRoute,

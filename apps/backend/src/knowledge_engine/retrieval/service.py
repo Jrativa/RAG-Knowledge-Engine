@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from math import isfinite
 from typing import Protocol, runtime_checkable
@@ -6,6 +6,7 @@ from uuid import UUID
 
 from knowledge_engine.core.usage import ProviderResult, TokenUsage
 from knowledge_engine.knowledge_bases.models import (
+    IndexingConfig,
     QueryRewrite,
     RankingMode,
     RetrievalStrategy,
@@ -38,13 +39,13 @@ class Retrieval:
         self,
         bases: KnowledgeBases,
         search: CandidateSearch,
-        encoder: QueryEncoder,
+        encoders: Sequence[QueryEncoder],
         reranker: Reranker | None,
         rewriter: QueryRewriter | None = None,
     ) -> None:
         self.bases = bases
         self.search = search
-        self.encoder = encoder
+        self.encoders = tuple(encoders)
         self.reranker = reranker
         self.rewriter = rewriter
 
@@ -66,15 +67,12 @@ class Retrieval:
         ranking = mode or settings.ranking_mode
         strategy = strategy or settings.strategy
         query_rewrite = query_rewrite or settings.query_rewrite
-        model = self.encoder.identity if strategy != "lexical" else None
-        if model is not None:
-            profile = self.bases.profile(actor, workspace, kb).config
-            if (
-                profile.embedding_model_id,
-                profile.embedding_model_revision,
-                profile.embedding_dimensions,
-            ) != (model.id, model.revision, model.dimensions):
+        encoder: QueryEncoder | None = None
+        if strategy != "lexical":
+            encoder = self.encoder_for(self.bases.profile(actor, workspace, kb).config)
+            if encoder is None:
                 raise UnsupportedQueryModel
+        model = encoder.identity if encoder is not None else None
         reranker = self.reranker if ranking == "reranked" else None
         if ranking == "reranked" and reranker is None:
             raise RetrievalUnavailable("Reranker unavailable")
@@ -98,8 +96,8 @@ class Retrieval:
             kb,
             filters,
             candidate_limit,
-            dense=(model, self._encode(search_query, model))
-            if model is not None
+            dense=(model, self._encode(encoder, search_query, model))
+            if encoder is not None and model is not None
             else None,
             lexical=search_query if strategy != "dense" else None,
         )
@@ -144,9 +142,19 @@ class Retrieval:
             rewriter.model if rewriter is not None else None,
         )
 
-    def _encode(self, query: str, model: ModelIdentity) -> list[float]:
+    def encoder_for(self, config: IndexingConfig) -> QueryEncoder | None:
+        """Return the encoder whose exact identity matches the indexing profile."""
+        identity = ModelIdentity(
+            config.embedding_model_id,
+            config.embedding_model_revision,
+            config.embedding_dimensions,
+        )
+        return next((e for e in self.encoders if e.identity == identity), None)
+
+    @staticmethod
+    def _encode(encoder: QueryEncoder, query: str, model: ModelIdentity) -> list[float]:
         try:
-            vector = [float(value) for value in self.encoder.encode(query)]
+            vector = [float(value) for value in encoder.encode(query)]
             if (
                 len(vector) != model.dimensions
                 or not all(isfinite(value) and abs(value) <= 3.4e38 for value in vector)

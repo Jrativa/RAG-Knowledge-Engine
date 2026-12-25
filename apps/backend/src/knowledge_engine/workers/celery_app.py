@@ -7,6 +7,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from knowledge_engine.core.config import DatabaseSettings
 from knowledge_engine.core.database import create_database_engine
+from knowledge_engine.documents.remote_embeddings import (
+    EmbeddingSettings,
+    create_remote_embedder,
+)
 from knowledge_engine.documents.storage import S3Storage, StorageSettings
 from knowledge_engine.workers.ingestion import IngestionWorker
 
@@ -50,6 +54,7 @@ def worker() -> IngestionWorker:
     return IngestionWorker(
         create_database_engine(settings, statement_timeout_ms=30_000),
         S3Storage(StorageSettings()),
+        remote=create_remote_embedder(EmbeddingSettings()),
     )
 
 

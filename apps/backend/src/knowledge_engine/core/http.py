@@ -32,7 +32,11 @@ def is_loopback(value: str) -> bool:
 
 
 def post_json_bounded(
-    url: str, payload: dict[str, object], headers: dict[str, str] | None = None
+    url: str,
+    payload: dict[str, object],
+    headers: dict[str, str] | None = None,
+    *,
+    max_bytes: int = MAX_RESPONSE_BYTES,
 ) -> bytes:
     """POST JSON and read a bounded response within a fixed deadline."""
     data = bytearray()
@@ -48,6 +52,6 @@ def post_json_bounded(
         response.raise_for_status()
         for chunk in response.iter_bytes():
             data.extend(chunk)
-            if len(data) > MAX_RESPONSE_BYTES or monotonic() >= deadline:
+            if len(data) > max_bytes or monotonic() >= deadline:
                 raise ResponseTooLarge
     return bytes(data)

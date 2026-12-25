@@ -24,7 +24,7 @@ provider enables versioning. The worker deletes the live source key.
 The worker image installs CPU Torch and downloads pinned model artifacts
 to its cache on first use. A cold worker needs network access to the
 Hugging Face model registry. Populate the same cache before running
-offline. Source and chunk text are processed locally. The default Compose
+offline. With the local model, source and chunk text are processed locally. The default Compose
 file continues to support identity, workspaces, and knowledge bases
 without these ingestion services.
 
@@ -127,6 +127,19 @@ Compose worker runs one process at a time with a 2 GiB container memory limit. I
 processing retries transient failures up to five attempts. The outbox
 keeps deletion jobs until cleanup succeeds. Completed indexing jobs
 remain visible until their document is deleted.
+
+## Remote embedding models
+
+Set `KE_EMBEDDING_PROVIDER` to `ollama` or `openai_compatible`, along with
+the endpoint, model, revision label, dimensions, and `max_input_tokens`
+settings listed in `.env.example`. The ingestion overlay passes them to
+both the API and the worker. A profile runs on the remote model only if
+its model ID, revision, and dimensions match these settings exactly. It
+must also set `"chunk_unit": "characters"` with a `chunk_size` no larger
+than `max_input_tokens`. Uploads to any other profile return 422. Chunks
+and queries are sent to the endpoint, so keep it private or review the
+provider's data retention. Oversized inputs are rejected, never truncated.
+See [ADR 0016](../adr/0016-remote-embeddings-and-character-chunks.md).
 
 Run `make integration-ingestion` to exercise a disposable pgvector
 database, SeaweedFS, and Redis with a deterministic embedding model.

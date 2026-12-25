@@ -1,9 +1,10 @@
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from io import BytesIO
-from typing import Protocol, TypedDict
+from typing import Protocol, TypedDict, runtime_checkable
 
 from knowledge_engine.knowledge_bases.models import IndexingConfig
+from knowledge_engine.retrieval.models import ModelIdentity
 
 MODEL_ID = "sentence-transformers/all-MiniLM-L6-v2"
 MODEL_REVISION = "c9745ed1d9f207416be6d2e6f8de32d1f16199bf"
@@ -12,6 +13,9 @@ MODEL_CHUNK_LIMIT = 254
 MAX_PAGES = 100
 MAX_CHARACTERS = 1_000_000
 MAX_CHUNKS = 2048
+LOCAL_IDENTITY = ModelIdentity(MODEL_ID, MODEL_REVISION, MODEL_DIMENSIONS)
+# Split at the coarsest boundary that fits, then at finer ones.
+_SEPARATORS = ("\n\n", "\n", ". ", " ")
 
 
 class InvalidSource(Exception):
@@ -27,19 +31,71 @@ class IndexedChunk(TypedDict):
     embedding: list[float]
 
 
-class EmbeddingModel(Protocol):
-    def tokens(self, content: str) -> list[int]: ...
-    def decode(self, tokens: list[int]) -> str: ...
+class Embedder(Protocol):
     def embed(self, texts: list[str]) -> Sequence[Sequence[float]]: ...
 
 
-def profile_is_executable(config: IndexingConfig) -> bool:
-    return (
-        config.embedding_model_id == MODEL_ID
-        and config.embedding_model_revision == MODEL_REVISION
-        and config.embedding_dimensions == MODEL_DIMENSIONS
-        and 0 <= config.chunk_overlap < config.chunk_size <= MODEL_CHUNK_LIMIT
+@runtime_checkable
+class EmbeddingModel(Embedder, Protocol):
+    """A local model whose tokenizer can drive token chunking."""
+
+    def tokens(self, content: str) -> list[int]: ...
+    def decode(self, tokens: list[int]) -> str: ...
+
+
+class RemoteEmbeddingModel(Embedder, Protocol):
+    """An embedding endpoint that accepts text and exposes no tokenizer."""
+
+    @property
+    def identity(self) -> ModelIdentity: ...
+
+    @property
+    def max_input_tokens(self) -> int: ...
+
+
+def _identity(config: IndexingConfig) -> ModelIdentity:
+    return ModelIdentity(
+        config.embedding_model_id,
+        config.embedding_model_revision,
+        config.embedding_dimensions,
     )
+
+
+class EmbeddingCatalog:
+    """The embedding models this deployment can run, keyed by exact identity."""
+
+    def __init__(
+        self,
+        local: Callable[[], EmbeddingModel],
+        remote: RemoteEmbeddingModel | None = None,
+    ) -> None:
+        self.local = local
+        self.remote = remote
+
+    def executable(self, config: IndexingConfig) -> bool:
+        if not 0 <= config.chunk_overlap < config.chunk_size:
+            return False
+        identity = _identity(config)
+        if identity == LOCAL_IDENTITY:
+            # WordPiece emits at most one token per character in practice, and
+            # the model rejects any chunk beyond its window explicitly.
+            return config.chunk_size <= MODEL_CHUNK_LIMIT
+        if self.remote is not None and identity == self.remote.identity:
+            # A remote endpoint has no tokenizer to count with, so it needs
+            # character chunks that fit its declared token window.
+            return (
+                config.chunk_unit == "characters"
+                and config.chunk_size <= self.remote.max_input_tokens
+            )
+        return False
+
+    def indexer(self, config: IndexingConfig) -> Embedder:
+        if not self.executable(config):
+            raise ModelUnavailable("Unsupported indexing profile")
+        if _identity(config) == LOCAL_IDENTITY:
+            return self.local()
+        assert self.remote is not None
+        return self.remote
 
 
 def extract_text(data: bytes, content_type: str) -> str:
@@ -76,11 +132,9 @@ def _pdf_text(data: bytes) -> str:
         raise InvalidSource("Invalid PDF") from None
 
 
-def compute_chunks(
+def _token_chunks(
     content: str, config: IndexingConfig, model: EmbeddingModel
-) -> list[IndexedChunk]:
-    if not profile_is_executable(config):
-        raise ModelUnavailable("Unsupported indexing profile")
+) -> list[str]:
     tokens = model.tokens(content)
     step = config.chunk_size - config.chunk_overlap
     texts: list[str] = []
@@ -92,6 +146,65 @@ def compute_chunks(
             raise InvalidSource("Too many chunks")
         if offset + config.chunk_size >= len(tokens):
             break
+    return texts
+
+
+def _pieces(text: str, size: int, separators: Sequence[str]) -> list[str]:
+    """Split text into pieces of at most size characters, keeping separators."""
+    if len(text) <= size:
+        return [text]
+    for position, separator in enumerate(separators):
+        if separator not in text:
+            continue
+        parts = text.split(separator)
+        pieces: list[str] = []
+        for index, part in enumerate(parts):
+            piece = part + separator if index < len(parts) - 1 else part
+            if len(piece) <= size:
+                pieces.append(piece)
+            elif piece:
+                pieces.extend(_pieces(piece, size, separators[position + 1 :]))
+        return [piece for piece in pieces if piece]
+    return [text[start : start + size] for start in range(0, len(text), size)]
+
+
+def character_chunks(content: str, size: int, overlap: int) -> list[str]:
+    """Pack boundary-aware pieces into chunks of at most size characters.
+
+    Each new chunk starts with the trailing pieces of the previous one, up to
+    overlap characters, so context at a boundary appears in both chunks.
+    """
+    chunks: list[str] = []
+    window: list[str] = []
+    length = 0
+    for piece in _pieces(content, size, _SEPARATORS):
+        if window and length + len(piece) > size:
+            chunks.append("".join(window))
+            if len(chunks) > MAX_CHUNKS:
+                raise InvalidSource("Too many chunks")
+            while window and (length > overlap or length + len(piece) > size):
+                length -= len(window.pop(0))
+        window.append(piece)
+        length += len(piece)
+    if window:
+        chunks.append("".join(window))
+    texts = [chunk.strip() for chunk in chunks if chunk.strip()]
+    if len(texts) > MAX_CHUNKS:
+        raise InvalidSource("Too many chunks")
+    return texts
+
+
+def compute_chunks(
+    content: str, config: IndexingConfig, model: Embedder
+) -> list[IndexedChunk]:
+    if not 0 <= config.chunk_overlap < config.chunk_size:
+        raise ModelUnavailable("Unsupported indexing profile")
+    if config.chunk_unit == "characters":
+        texts = character_chunks(content, config.chunk_size, config.chunk_overlap)
+    elif isinstance(model, EmbeddingModel):
+        texts = _token_chunks(content, config, model)
+    else:
+        raise ModelUnavailable("Token chunking needs a local tokenizer")
     if not texts:
         raise InvalidSource("No indexable chunks")
     vectors = model.embed(texts)

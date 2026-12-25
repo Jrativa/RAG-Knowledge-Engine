@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
@@ -93,13 +94,13 @@ class RetrievalRequest(BaseModel):
 def create_retrieval_router(
     engine: Engine,
     authenticate: PrincipalAuthenticator,
-    encoder: QueryEncoder,
+    encoders: Sequence[QueryEncoder],
     reranker: Reranker | None,
     generator: Generator | None,
     rewriter: QueryRewriter | None = None,
 ) -> APIRouter:
     bases = KnowledgeBases(engine)
-    retrieval = Retrieval(bases, CandidateSearch(engine), encoder, reranker, rewriter)
+    retrieval = Retrieval(bases, CandidateSearch(engine), encoders, reranker, rewriter)
     router = APIRouter(
         prefix="/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}",
         tags=["retrieval"],

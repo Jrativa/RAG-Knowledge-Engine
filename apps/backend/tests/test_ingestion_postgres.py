@@ -1,6 +1,6 @@
 import importlib
 import os
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from time import monotonic, sleep
@@ -31,6 +31,7 @@ from knowledge_engine.documents.storage import (
 from knowledge_engine.identity.config import AuthSettings
 from knowledge_engine.identity.tokens import JwksCache
 from knowledge_engine.main import create_app
+from knowledge_engine.retrieval.models import ModelIdentity
 from knowledge_engine.service_accounts.models import ServiceScope
 from knowledge_engine.service_accounts.repository import ServiceAccounts
 from knowledge_engine.workers.ingestion import IngestionWorker
@@ -385,3 +386,98 @@ def test_scoped_service_keys_ingest_and_read_documents(
     for queued in jobs:
         worker.process(queued)
     assert api.delete(base, headers=owner).status_code == 204
+
+
+class _HostedEmbedder:
+    """A deterministic stand-in for a remote embedding endpoint."""
+
+    identity = ModelIdentity("hosted-embedder", "2026-01", 4)
+    max_input_tokens = 200
+
+    def __init__(self) -> None:
+        self.inputs: list[str] = []
+
+    def embed(self, texts: list[str]) -> Sequence[Sequence[float]]:
+        self.inputs.extend(texts)
+        return [
+            [
+                float("kestrel" in text.lower()),
+                float("eagle" in text.lower()),
+                float("owl" in text.lower()),
+                0.1,
+            ]
+            for text in texts
+        ]
+
+
+def test_remote_character_profile_indexes_and_retrieves(
+    database: DisposableDatabase,
+    worker: IngestionWorker,
+    monkeypatch: pytest.MonkeyPatch,
+    key_pair: tuple[RSAPrivateKey, PyJWK],
+) -> None:
+    async def fetch_keys(_cache: JwksCache) -> dict[str, PyJWK]:
+        return {"current": key_pair[1]}
+
+    monkeypatch.setattr(JwksCache, "_fetch_keys", fetch_keys)
+    hosted = _HostedEmbedder()
+    remote_worker = IngestionWorker(
+        worker.engine, worker.storage, FakeModel, remote=hosted
+    )
+    auth = AuthSettings(issuer=ISSUER, audience=AUDIENCE, jwks_url=JWKS_URL)
+    app = create_app(database.settings, auth, worker.storage, remote_embedder=hosted)
+    scope = _scope(database)
+    owner = _human(key_pair[0], scope.owner_subject)
+    profile = {
+        "embedding_model_id": "hosted-embedder",
+        "embedding_model_revision": "2026-01",
+        "embedding_dimensions": 4,
+        "chunk_size": 120,
+        "chunk_overlap": 20,
+        "chunk_unit": "characters",
+    }
+    source = (
+        b"The eagle hunts over open country and soars on thermals.\n\n"
+        b"A kestrel hovers in place before it drops onto small prey. "
+        b"Kestrels often hunt along roadsides.\n\n"
+        b"The owl hunts at night and relies on hearing."
+    )
+    with TestClient(app) as client:
+        created = client.post(
+            scope.url,
+            headers=owner,
+            json={"name": "Hosted", "indexing_config": profile},
+        )
+        assert created.status_code == 201, created.text
+        base = f"{scope.url}/{created.json()['id']}"
+        config = client.get(f"{base}/indexing-config", headers=owner).json()
+        assert config["config"]["chunk_unit"] == "characters"
+
+        accepted = _upload(client, base, owner, "hosted", source)
+        assert accepted.status_code == 202, accepted.text
+        assert remote_worker.process(UUID(accepted.json()["job_id"]))
+        assert hosted.inputs and all(len(text) <= 120 for text in hosted.inputs)
+        assert any(text.startswith("A kestrel") for text in hosted.inputs)
+
+        found = client.post(
+            f"{base}/retrieve",
+            headers=owner,
+            json={"query": "Where does a kestrel hunt?", "top_k": 1},
+        )
+        assert found.status_code == 200, found.text
+        hit = found.json()["hits"][0]
+        assert "kestrel" in hit["content"].lower()
+        assert found.json()["embedding_model"]["id"] == "hosted-embedder"
+
+        # A remote model has no tokenizer, so token profiles are not executable.
+        published = client.put(
+            f"{base}/indexing-config",
+            headers=owner,
+            json={**profile, "chunk_unit": "tokens", "expected_version": 1},
+        )
+        assert published.status_code == 200
+        assert _upload(client, base, owner, "tokens", b"owl").status_code == 422
+        retrieval = client.post(
+            f"{base}/retrieve", headers=owner, json={"query": "owl"}
+        )
+        assert retrieval.status_code == 200

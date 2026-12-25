@@ -27,6 +27,7 @@ erDiagram
         integer embedding_dimensions
         integer chunk_size
         integer chunk_overlap
+        text chunk_unit
         timestamptz created_at
     }
 ```

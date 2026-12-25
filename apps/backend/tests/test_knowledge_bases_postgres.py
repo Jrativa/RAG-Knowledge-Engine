@@ -248,8 +248,10 @@ def test_separate_configuration_validation_history_and_deletion(
         "query_rewrite": "none",
     }
     original = api.get(f"{url}/indexing-config", headers=owner).json()
-    assert original["version"] == 1 and original["config"] == _INDEX
+    assert original["version"] == 1
+    assert original["config"] == {**_INDEX, "chunk_unit": "tokens"}
     for invalid in (
+        {**_INDEX, "chunk_unit": "words"},
         {**_INDEX, "chunk_overlap": _INDEX["chunk_size"]},
         {**_INDEX, "embedding_dimensions": 65537},
         {**_INDEX, "embedding_model_revision": "   "},
@@ -287,9 +289,14 @@ def test_separate_configuration_validation_history_and_deletion(
         "embedding_model_revision": "2026-b",
         "expected_version": 1,
     }
-    response = api.put(f"{url}/indexing-config", headers=owner, json=next_version)
+    response = api.put(
+        f"{url}/indexing-config",
+        headers=owner,
+        json={**next_version, "chunk_unit": "characters"},
+    )
     assert response.status_code == 200
     assert response.json()["version"] == 2
+    assert response.json()["config"]["chunk_unit"] == "characters"
     assert (
         api.put(
             f"{url}/indexing-config",
@@ -454,3 +461,25 @@ def test_database_constraints_and_runtime_isolation(
     assert (
         knowledge.get(second.owner_id, second.workspace_id, second_kb.id) == second_kb
     )
+
+
+def test_downgrade_requires_removing_character_profiles(
+    database: DisposableDatabase,
+) -> None:
+    from test_service_accounts_postgres import _downgrade
+
+    scope = _scope(database)
+    bases = KnowledgeBases(database.runtime)
+    kb = bases.create(
+        scope.owner_id,
+        scope.workspace_id,
+        "Characters",
+        None,
+        IndexingConfig("hosted", "2026-a", 8, 400, 40, "characters"),
+        RetrievalConfig(5),
+    )
+    with pytest.raises(ProgrammingError, match="character profiles"):
+        _downgrade(database, "0014")
+    bases.delete(scope.owner_id, scope.workspace_id, kb.id)
+    _downgrade(database, "0014")
+    database.upgrade("head")

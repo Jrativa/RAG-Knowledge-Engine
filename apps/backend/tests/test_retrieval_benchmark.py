@@ -73,7 +73,7 @@ def test_compare_dense_and_hybrid(database: DisposableDatabase) -> None:
         doc = _seed(database, scope.workspace_id, kb.id, passage, list(vector))
         labels[doc] = label
     search = Retrieval(
-        bases, CandidateSearch(database.runtime), LocalQueryEncoder(), None
+        bases, CandidateSearch(database.runtime), [LocalQueryEncoder()], None
     )
 
     def query(text: str, mode: RetrievalStrategy) -> tuple[list[str], int, float]:

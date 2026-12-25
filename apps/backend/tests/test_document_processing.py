@@ -1,6 +1,7 @@
 import io
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from types import ModuleType
 
 import pytest
@@ -11,12 +12,15 @@ from knowledge_engine.documents.processing import (
     MODEL_DIMENSIONS,
     MODEL_ID,
     MODEL_REVISION,
+    EmbeddingCatalog,
     InvalidSource,
+    ModelUnavailable,
+    character_chunks,
     compute_chunks,
     extract_text,
-    profile_is_executable,
 )
 from knowledge_engine.knowledge_bases.models import IndexingConfig
+from knowledge_engine.retrieval.models import ModelIdentity
 
 INDEXING = IndexingConfig(MODEL_ID, MODEL_REVISION, MODEL_DIMENSIONS, 4, 1)
 
@@ -91,7 +95,97 @@ def test_pdf_rejects_encrypted_or_textless_source() -> None:
     ],
 )
 def test_reject_incompatible_profile(config: IndexingConfig) -> None:
-    assert not profile_is_executable(config)
+    assert not EmbeddingCatalog(FakeModel).executable(config)
+
+
+class FakeRemote:
+    identity = ModelIdentity("hosted-embedder", "2026-01", 8)
+    max_input_tokens = 100
+
+    def embed(self, texts: list[str]) -> Sequence[Sequence[float]]:
+        return [[1.0] + [0.0] * 7 for _ in texts]
+
+
+_REMOTE = IndexingConfig("hosted-embedder", "2026-01", 8, 100, 10, "characters")
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        (_REMOTE, True),
+        (replace(_REMOTE, chunk_unit="tokens"), False),
+        (replace(_REMOTE, chunk_size=101), False),
+        (replace(_REMOTE, embedding_model_revision="2026-02"), False),
+        (replace(_REMOTE, embedding_dimensions=9), False),
+        (replace(INDEXING, chunk_unit="characters"), True),
+    ],
+)
+def test_catalog_matches_exact_identity_and_window(
+    config: IndexingConfig, expected: bool
+) -> None:
+    catalog = EmbeddingCatalog(FakeModel, FakeRemote())
+    assert catalog.executable(config) is expected
+    if not expected:
+        with pytest.raises(ModelUnavailable):
+            catalog.indexer(config)
+
+
+def test_catalog_without_remote_rejects_remote_profiles() -> None:
+    assert not EmbeddingCatalog(FakeModel).executable(_REMOTE)
+    assert EmbeddingCatalog(FakeModel).executable(INDEXING)
+
+
+def test_remote_profile_indexes_with_character_chunks() -> None:
+    remote = FakeRemote()
+    catalog = EmbeddingCatalog(FakeModel, remote)
+    config = replace(_REMOTE, chunk_size=20, chunk_overlap=0)
+    chunks = compute_chunks(
+        "First paragraph.\n\nSecond one here.", config, catalog.indexer(config)
+    )
+    assert [chunk["content"] for chunk in chunks] == [
+        "First paragraph.",
+        "Second one here.",
+    ]
+    assert all(len(chunk["embedding"]) == 8 for chunk in chunks)
+
+
+def test_token_profiles_require_a_tokenizer() -> None:
+    with pytest.raises(ModelUnavailable):
+        compute_chunks("text", replace(_REMOTE, chunk_unit="tokens"), FakeRemote())
+
+
+def test_character_chunks_prefer_paragraph_and_sentence_boundaries() -> None:
+    text = "Alpha beta. Gamma delta.\n\nEpsilon zeta eta theta."
+    assert character_chunks(text, 30, 0) == [
+        "Alpha beta. Gamma delta.",
+        "Epsilon zeta eta theta.",
+    ]
+    assert character_chunks(text, 14, 0) == [
+        "Alpha beta.",
+        "Gamma delta.",
+        "Epsilon zeta",
+        "eta theta.",
+    ]
+
+
+def test_character_chunks_respect_size_and_carry_overlap() -> None:
+    text = " ".join(f"word{index:02d}" for index in range(40))
+    chunks = character_chunks(text, 50, 14)
+    assert all(len(chunk) <= 50 for chunk in chunks)
+    for previous, current in zip(chunks, chunks[1:], strict=False):
+        assert current.split()[0] in previous.split()
+    words = {word for chunk in chunks for word in chunk.split()}
+    assert words == set(text.split())
+    assert character_chunks(text, 50, 14) == chunks
+
+
+def test_character_chunks_hard_split_unbroken_text() -> None:
+    assert character_chunks("x" * 25, 10, 2) == ["x" * 10, "x" * 10, "x" * 5]
+
+
+def test_character_chunks_bound_the_chunk_count() -> None:
+    with pytest.raises(InvalidSource):
+        character_chunks("a " * 3000, 2, 0)
 
 
 def test_adapter_loads_the_pinned_model_on_cpu(monkeypatch: pytest.MonkeyPatch) -> None:

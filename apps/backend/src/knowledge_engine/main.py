@@ -10,6 +10,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from knowledge_engine.core.config import DatabaseSettings, Settings
 from knowledge_engine.core.database import create_database_engine, database_is_ready
 from knowledge_engine.core.logging import configure_logging
+from knowledge_engine.documents.processing import (
+    EmbeddingCatalog,
+    RemoteEmbeddingModel,
+)
+from knowledge_engine.documents.remote_embeddings import (
+    EmbeddingSettings,
+    create_remote_embedder,
+)
 from knowledge_engine.documents.routes import create_document_router
 from knowledge_engine.documents.storage import S3Storage, SourceStorage, StorageSettings
 from knowledge_engine.evaluation.pricing import EvaluationPricing
@@ -30,6 +38,7 @@ from knowledge_engine.retrieval.providers import (
     LocalQueryEncoder,
     QueryEncoder,
     QueryRewriter,
+    RemoteQueryEncoder,
     Reranker,
 )
 from knowledge_engine.retrieval.repository import CandidateSearch
@@ -37,6 +46,7 @@ from knowledge_engine.retrieval.rewrite import RewriteSettings, create_rewriter
 from knowledge_engine.retrieval.routes import create_retrieval_router
 from knowledge_engine.retrieval.service import Retrieval
 from knowledge_engine.service_accounts.routes import create_service_account_router
+from knowledge_engine.workers.ingestion import load_sentence_transformer
 from knowledge_engine.workspaces.routes import create_workspace_router
 
 logger = logging.getLogger(__name__)
@@ -54,6 +64,7 @@ def create_app(
     reranker: Reranker | None = None,
     generator: Generator | None = None,
     query_rewriter: QueryRewriter | None = None,
+    remote_embedder: RemoteEmbeddingModel | None = None,
 ) -> FastAPI:
     settings = Settings()
     configure_logging(settings.log_level)
@@ -85,7 +96,12 @@ def create_app(
     app.include_router(create_provisioning_router(engine))
     app.include_router(create_knowledge_base_router(engine, authenticate))
 
-    app.include_router(create_document_router(engine, authenticate, source_storage))
+    if remote_embedder is None:
+        remote_embedder = create_remote_embedder(EmbeddingSettings())
+    embeddings = EmbeddingCatalog(load_sentence_transformer, remote_embedder)
+    app.include_router(
+        create_document_router(engine, authenticate, source_storage, embeddings)
+    )
 
     if reranker is None and settings.reranker_enabled:
         reranker = LocalCrossEncoder()
@@ -93,11 +109,13 @@ def create_app(
         generator = create_generator(GenerationSettings())
     if query_rewriter is None:
         query_rewriter = create_rewriter(RewriteSettings())
-    encoder = query_encoder or LocalQueryEncoder()
+    encoders: list[QueryEncoder] = [query_encoder or LocalQueryEncoder()]
+    if remote_embedder is not None:
+        encoders.append(RemoteQueryEncoder(remote_embedder))
     retrieval = Retrieval(
         KnowledgeBases(engine),
         CandidateSearch(engine),
-        encoder,
+        encoders,
         reranker,
         query_rewriter,
     )
@@ -109,7 +127,7 @@ def create_app(
         create_retrieval_router(
             engine,
             authenticate,
-            encoder,
+            encoders,
             reranker,
             generator,
             query_rewriter,

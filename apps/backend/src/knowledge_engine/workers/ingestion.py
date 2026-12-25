@@ -12,10 +12,12 @@ from knowledge_engine.documents.processing import (
     MODEL_CHUNK_LIMIT,
     MODEL_ID,
     MODEL_REVISION,
+    EmbeddingCatalog,
     EmbeddingModel,
     IndexedChunk,
     InvalidSource,
     ModelUnavailable,
+    RemoteEmbeddingModel,
     compute_chunks,
     extract_text,
 )
@@ -74,10 +76,11 @@ class IngestionWorker:
         engine: Engine,
         storage: SourceStorage,
         model: Callable[[], EmbeddingModel] = load_sentence_transformer,
+        remote: RemoteEmbeddingModel | None = None,
     ) -> None:
         self.engine = engine
         self.storage = storage
-        self.model = model
+        self.embeddings = EmbeddingCatalog(model, remote)
 
     def dispatch(self, publish: Callable[[UUID], None]) -> None:
         claim = uuid4()
@@ -163,7 +166,10 @@ class IngestionWorker:
             profile["embedding_dimensions"],
             profile["chunk_size"],
             profile["chunk_overlap"],
+            profile["chunk_unit"],
         )
         return compute_chunks(
-            extract_text(data, claimed["content_type"]), config, self.model()
+            extract_text(data, claimed["content_type"]),
+            config,
+            self.embeddings.indexer(config),
         )

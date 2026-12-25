@@ -61,6 +61,7 @@ slot and call providers, so grant it only to trusted CI or quality tooling. Gene
 sends bounded source content and the question to the operator-configured
 Ollama origin or OpenAI-compatible endpoint. Keep that network and its logs
 private, and review a hosted provider's data retention before enabling it.
-Provider API keys are read from the environment, never logged, and refused
-over plain HTTP to a non-loopback host. See the
+A remote embedding provider, when configured, receives every indexed chunk
+and every dense query. Provider API keys are read from the environment, never
+logged, and refused over plain HTTP to a non-loopback host. See the
 [retrieval design](docs/adr/0009-dense-retrieval-and-reranking.md).

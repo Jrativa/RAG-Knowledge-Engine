@@ -12,7 +12,7 @@ from knowledge_engine.documents.models import (
     QueuedIngestion,
     Source,
 )
-from knowledge_engine.documents.processing import profile_is_executable
+from knowledge_engine.documents.processing import EmbeddingCatalog
 from knowledge_engine.documents.storage import SourceStorage, source_key
 from knowledge_engine.identity.principal import ServicePrincipal
 from knowledge_engine.knowledge_bases.models import IndexingConfig
@@ -66,11 +66,13 @@ def _operation(connection: Connection, statement: str, params: dict[str, Any]) -
         raise
 
 
-def _executable_version(connection: Connection, workspace: UUID, kb: UUID) -> int:
+def _executable_version(
+    connection: Connection, workspace: UUID, kb: UUID, catalog: EmbeddingCatalog
+) -> int:
     profile = connection.execute(
         text(
             "SELECT p.version, p.embedding_model_id, p.embedding_model_revision, "
-            "p.embedding_dimensions, p.chunk_size, p.chunk_overlap "
+            "p.embedding_dimensions, p.chunk_size, p.chunk_overlap, p.chunk_unit "
             "FROM knowledge_engine.knowledge_base_indexing_profiles p "
             "JOIN knowledge_engine.knowledge_bases b "
             "ON b.workspace_id = p.workspace_id AND b.id = p.knowledge_base_id "
@@ -81,7 +83,7 @@ def _executable_version(connection: Connection, workspace: UUID, kb: UUID) -> in
     ).one_or_none()
     if profile is None:
         raise WorkspaceNotFound("Knowledge base or indexing profile not found")
-    if not profile_is_executable(IndexingConfig(*profile[1:])):
+    if not catalog.executable(IndexingConfig(*profile[1:])):
         raise UnsupportedIndexingProfile
     return cast(int, profile.version)
 
@@ -99,8 +101,9 @@ def _require_service_access(
 
 
 class Documents:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, embeddings: EmbeddingCatalog) -> None:
         self.engine = engine
+        self.embeddings = embeddings
 
     @contextmanager
     def _scope(
@@ -159,7 +162,9 @@ class Documents:
         with self._scope(actor, workspace, kb, write=True) as connection:
             reserved = _operation(connection, replay_sql, params)
             if reserved is None:
-                version = _executable_version(connection, workspace, kb)
+                version = _executable_version(
+                    connection, workspace, kb, self.embeddings
+                )
                 reserved = _operation(
                     connection,
                     "SELECT knowledge_engine.ingestion_reserve("
@@ -284,7 +289,9 @@ class Documents:
                     ":workspace, :kb, :document, :version, :key)",
                     {
                         **params,
-                        "version": _executable_version(connection, workspace, kb),
+                        "version": _executable_version(
+                            connection, workspace, kb, self.embeddings
+                        ),
                     },
                 )
         return QueuedIngestion(document, job)

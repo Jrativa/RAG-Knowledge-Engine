@@ -51,7 +51,7 @@ succeeds. Source content and object addresses are private.
 | 409 | Idempotency conflict, duplicate source, active job, or concurrent profile change |
 | 413 | Upload exceeds the size limit |
 | 415 | Unsupported file format |
-| 422 | Invalid request or an indexing profile this worker cannot execute |
+| 422 | Invalid request or an indexing profile this deployment cannot execute |
 | 503 | Ingestion storage or database unavailable |
 
 Removing a document hides it and its indexing status immediately.
@@ -60,4 +60,5 @@ asynchronously. Deleting the parent knowledge base returns 409 while
 documents or pending cleanup remain.
 
 See [local ingestion](../architecture/document-ingestion.md) for the
-supported profile, deployment commands, and a complete upload example.
+supported local and remote profiles, deployment commands, and a complete
+upload example.

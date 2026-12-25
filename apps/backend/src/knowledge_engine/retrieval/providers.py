@@ -8,15 +8,15 @@ from threading import BoundedSemaphore
 from typing import Protocol, cast
 
 from knowledge_engine.documents.processing import (
+    LOCAL_IDENTITY,
     MODEL_CHUNK_LIMIT,
-    MODEL_DIMENSIONS,
-    MODEL_ID,
-    MODEL_REVISION,
+    InvalidSource,
+    RemoteEmbeddingModel,
 )
 from knowledge_engine.retrieval.models import ModelIdentity, QueryExceedsTokenWindow
 from knowledge_engine.workers.ingestion import load_sentence_transformer
 
-DENSE_IDENTITY = ModelIdentity(MODEL_ID, MODEL_REVISION, MODEL_DIMENSIONS)
+DENSE_IDENTITY = LOCAL_IDENTITY
 CROSS_ENCODER_ID = "cross-encoder/ms-marco-MiniLM-L6-v2"
 CROSS_ENCODER_REVISION = "233902d25c440f23af6f7d6e94d2946bac0bee0a"
 _CROSS_ENCODER_TOKENS = 512
@@ -74,6 +74,20 @@ class LocalQueryEncoder:
             return model.embed([query])[0]
 
         return self._inference.run(compute)
+
+
+class RemoteQueryEncoder:
+    """Encodes questions with the same remote model used for indexing."""
+
+    def __init__(self, model: RemoteEmbeddingModel) -> None:
+        self.model = model
+        self.identity = model.identity
+
+    def encode(self, query: str) -> Sequence[float]:
+        try:
+            return self.model.embed([query])[0]
+        except InvalidSource:
+            raise QueryExceedsTokenWindow from None
 
 
 @cache

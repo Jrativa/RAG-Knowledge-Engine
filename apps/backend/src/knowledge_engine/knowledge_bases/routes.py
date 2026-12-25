@@ -20,6 +20,7 @@ from knowledge_engine.identity.routes import (
     PrincipalAuthenticator,
 )
 from knowledge_engine.knowledge_bases.models import (
+    ChunkUnit,
     IndexingConfig,
     IndexingProfile,
     KnowledgeBase,
@@ -58,6 +59,7 @@ class IndexingSettings(BaseModel):
     embedding_dimensions: Annotated[int, Field(strict=True, ge=1, le=65536)]
     chunk_size: Annotated[int, Field(strict=True, ge=1, le=8192)]
     chunk_overlap: Annotated[int, Field(strict=True, ge=0, le=8191)]
+    chunk_unit: ChunkUnit = "tokens"
 
     @model_validator(mode="after")
     def validate_overlap(self) -> Self:
@@ -72,6 +74,7 @@ class IndexingSettings(BaseModel):
             self.embedding_dimensions,
             self.chunk_size,
             self.chunk_overlap,
+            self.chunk_unit,
         )
 
 

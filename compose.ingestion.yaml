@@ -5,8 +5,21 @@ x-storage-environment: &storage
   KE_S3_ACCESS_KEY: ${KE_S3_ACCESS_KEY:?Set KE_S3_ACCESS_KEY}
   KE_S3_SECRET_KEY: ${KE_S3_SECRET_KEY:?Set KE_S3_SECRET_KEY}
 
+# The API and the worker must agree on the remote embedding model identity.
+x-embedding-environment: &embedding
+  KE_EMBEDDING_PROVIDER: ${KE_EMBEDDING_PROVIDER:-none}
+  KE_EMBEDDING_OLLAMA_URL: ${KE_EMBEDDING_OLLAMA_URL:-}
+  KE_EMBEDDING_OLLAMA_MODEL: ${KE_EMBEDDING_OLLAMA_MODEL:-}
+  KE_EMBEDDING_OPENAI_BASE_URL: ${KE_EMBEDDING_OPENAI_BASE_URL:-}
+  KE_EMBEDDING_OPENAI_MODEL: ${KE_EMBEDDING_OPENAI_MODEL:-}
+  KE_EMBEDDING_OPENAI_API_KEY: ${KE_EMBEDDING_OPENAI_API_KEY:-}
+  KE_EMBEDDING_REVISION: ${KE_EMBEDDING_REVISION:-}
+  KE_EMBEDDING_DIMENSIONS: ${KE_EMBEDDING_DIMENSIONS:-0}
+  KE_EMBEDDING_MAX_INPUT_TOKENS: ${KE_EMBEDDING_MAX_INPUT_TOKENS:-512}
+  KE_EMBEDDING_BATCH_SIZE: ${KE_EMBEDDING_BATCH_SIZE:-16}
+
 x-worker-environment: &worker
-  <<: *storage
+  <<: [*storage, *embedding]
   KE_DB_HOST: db
   KE_DB_USER: ke_ingestion_worker
   KE_DB_PASSWORD: ${KE_INGESTION_WORKER_PASSWORD:?Set KE_INGESTION_WORKER_PASSWORD}
@@ -15,7 +28,8 @@ x-worker-environment: &worker
 
 services:
   api:
-    environment: *storage
+    environment:
+      <<: [*storage, *embedding]
 
   redis:
     image: redis:7.4.7-bookworm
