@@ -8,6 +8,10 @@ export function Input(props: ComponentProps<"input">) {
   return <input {...props} className={`${control} ${props.className ?? ""}`} />;
 }
 
+export function Textarea(props: ComponentProps<"textarea">) {
+  return <textarea {...props} className={`${control} font-mono text-xs ${props.className ?? ""}`} />;
+}
+
 export function Select(props: ComponentProps<"select">) {
   return <select {...props} className={`${control} ${props.className ?? ""}`} />;
 }

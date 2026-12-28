@@ -22,6 +22,8 @@ export default async function KnowledgeBaseLayout({
         <NavLink href={base} exact>
           Documents
         </NavLink>
+        <NavLink href={`${base}/search`}>Search</NavLink>
+        <NavLink href={`${base}/evaluations`}>Evaluations</NavLink>
         <NavLink href={`${base}/settings`}>Settings</NavLink>
       </nav>
       {children}

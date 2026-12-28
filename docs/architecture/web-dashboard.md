@@ -6,10 +6,9 @@ API with the signed-in human's own access token, so the server-side RBAC and
 row-level security apply unchanged. Deployments that only integrate over
 the API can leave the dashboard out.
 
-Phase 7 arrives in four parts. The first three cover sign-in, workspaces,
-members, knowledge bases, documents, their indexing and retrieval settings,
-and service accounts with API keys. The last part adds retrieval comparisons
-and evaluations.
+Phase 7 covers sign-in, workspaces, members, knowledge bases, documents,
+their indexing and retrieval settings, service accounts with API keys,
+retrieval comparisons, and evaluations.
 
 ## Pages
 
@@ -24,6 +23,10 @@ and evaluations.
 | Settings | Rename, retrieval defaults, publish an indexing profile, profile history, and delete |
 | Service accounts | List and create accounts with a scope ceiling (owners and admins) |
 | Service account | Edit, suspend, change the ceiling, issue keys within it, and revoke keys |
+| Search | Run one query with one or two retrieval settings side by side, with scores and chunk text |
+| Evaluations | Datasets, reports, and dataset creation from ready documents and JSON cases |
+| Dataset | Browse versions, run up to four configurations, list reports, and publish a new version |
+| Report | Metric means per configuration, per-case scores and errors, and JSON export |
 
 The documents and job pages refresh every few seconds while work is pending
 and the tab is visible. Uploads and reindexes send an `Idempotency-Key`
@@ -32,6 +35,13 @@ queue the work twice. Publishing a profile sends the version the page showed
 as `expected_version`, so a concurrent change returns a conflict instead of
 being overwritten. New profiles take effect only after documents are
 reindexed.
+
+Retrieved chunk text is untrusted document content. The search page renders
+it as plain text only, and searches are not stored. Evaluation cases are
+edited as JSON, checked by the dashboard and again by the API. Runs are
+synchronous, as in the API, so the page waits for the report. The export
+link is a dashboard route that downloads the report with the user's own
+access token.
 
 A new API key appears once, in the response to the action that issued it,
 with a copy button. The dashboard does not store, log, or render it again,
@@ -158,6 +168,10 @@ once and share the user ID shown in the header.
     against the API with exactly its scopes and is not shown after reload,
     suspension blocking issuance and pausing the key, immediate revocation,
     and the owner-and-admin restriction;
+  - search and evaluations: a side-by-side dense and hybrid comparison, chunk
+    text containing markup shown as inert text, case validation, a dense and
+    hybrid run with its report and export, a second dataset version, and
+    viewers who can read reports and search but cannot run evaluations;
   - sessions: `HttpOnly` cookies, forged cookies ignored, cross-site sign-out
     refused, and a CSP that does not break hydration.
 
@@ -169,6 +183,12 @@ once and share the user ID shown in the header.
   reachable from the upload or reindex confirmation only. A failed
   document's error code is visible there.
 - Uploads are buffered by the dashboard server before they reach the API.
+- Evaluation reports are untyped in the API contract, so the report page
+  reads known fields defensively and skips anything it does not recognize.
+- The dataset page finds a dataset by scanning up to 1,000 datasets, because
+  the API has no endpoint to read one dataset's metadata.
+- The answer generation endpoint has no page yet; evaluations can score
+  generation when a generator is configured.
 - Session cookies hold the access token and are capped at about 3.8 KB. A
   larger token fails sign-in with a clear error instead of being truncated.
 - There is no refresh token support, RP-initiated logout at the issuer, or
