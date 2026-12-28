@@ -38,3 +38,5 @@ The client is installed from the repository until a release publishes it.
 The client is synchronous, and operations outside its integration surface
 (members, service accounts, and dataset authoring) still use raw HTTP.
 Evaluation configurations and report bodies are untyped dictionaries.
+The dashboard generates its TypeScript types from the same contract
+([ADR 0018](0018-dashboard-bff-authentication.md)).

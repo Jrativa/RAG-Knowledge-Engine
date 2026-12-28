@@ -52,6 +52,10 @@ git diff docs/api/openapi.json
 application. The Python client's tests check its routes, request fields,
 and response shapes against the same file.
 
+The dashboard generates its TypeScript types from the same file with
+`npm run generate:api` in `apps/web`, and `npm run check:api` fails when
+they are stale.
+
 To generate a client in another language, point an OpenAPI 3.1 generator
 at `docs/api/openapi.json`, or at `/openapi.json` on a running server of the
 same version.

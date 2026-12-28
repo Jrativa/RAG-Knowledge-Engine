@@ -1,4 +1,4 @@
-.PHONY: sync check openapi integration integration-identity integration-workspaces integration-service-accounts integration-provisioning integration-isolation integration-knowledge-bases integration-ingestion integration-retrieval integration-evaluation benchmark-retrieval
+.PHONY: sync check openapi web-check web-e2e integration integration-identity integration-workspaces integration-service-accounts integration-provisioning integration-isolation integration-knowledge-bases integration-ingestion integration-retrieval integration-evaluation benchmark-retrieval
 
 sync:
 	cd apps/backend && uv sync --locked
@@ -13,6 +13,12 @@ check: sync
 	cd clients/python && uv run --locked ruff format --check .
 	cd clients/python && uv run --locked mypy src tests
 	cd clients/python && uv run --locked pytest
+
+web-check:
+	cd apps/web && npm ci && npm run check && npm run build
+
+web-e2e: sync
+	bash infra/web/e2e.sh
 
 openapi: sync
 	cd apps/backend && uv run --locked --no-env-file python -m knowledge_engine.core.openapi ../../docs/api/openapi.json

@@ -30,6 +30,14 @@ their use. Keep PostgreSQL bind-parameter logging disabled for provisioning
 requests, including error logging. See the
 [provisioning security decision](docs/adr/0006-integration-workspace-provisioning.md).
 
+The optional web dashboard keeps human access tokens in encrypted
+`HttpOnly` session cookies and calls the API only from its server, so
+browser scripts never hold a bearer credential. Set a unique
+`KE_WEB_SESSION_SECRET` of at least 32 random characters and serve the
+dashboard over HTTPS. `examples/local_issuer.py` signs in any subject and
+is only for loopback development. See the
+[dashboard design](docs/adr/0018-dashboard-bff-authentication.md).
+
 The [tenant isolation suite](docs/security/tenant-isolation.md) checks the
 current authentication, authorization, and PostgreSQL boundaries together
 in disposable databases.

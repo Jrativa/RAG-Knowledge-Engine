@@ -68,6 +68,10 @@ pipelines, and agents do not need a human token. See the
 [ADR 0013](docs/adr/0013-service-document-scopes.md), and
 [ADR 0014](docs/adr/0014-service-evaluation-scopes.md).
 
+Phase 7 starts the optional [web dashboard](docs/architecture/web-dashboard.md)
+with OIDC sign-in, workspaces, members, knowledge bases, document uploads,
+and indexing and retrieval settings. It uses the same public API.
+
 The committed [OpenAPI contract](docs/api/openapi.json) describes `/v1` and
 follows the [versioning policy](docs/api/versioning.md). The typed
 [Python client](clients/python/README.md) wraps ingestion, retrieval,

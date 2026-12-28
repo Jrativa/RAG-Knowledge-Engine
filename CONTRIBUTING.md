@@ -4,6 +4,16 @@ Read [AGENTS.md](AGENTS.md) and the [roadmap](ROADMAP.md) before changing the
 project. Keep each change scoped to the active roadmap phase. Add tests for
 new behavior and record significant decisions in `docs/adr/`.
 
+## Dashboard checks
+
+Install Node.js 24 or later. `make web-check` installs the locked npm
+dependencies, then runs the API type check, ESLint, TypeScript, the unit
+tests, and a production build. `make web-e2e` runs the Playwright suite
+against a disposable stack, including object storage, Redis, and the
+ingestion worker, and needs Docker, uv, Python 3, and Chromium
+(`npx playwright install chromium` from `apps/web`). See the
+[dashboard architecture](docs/architecture/web-dashboard.md).
+
 ## Backend checks
 
 Install uv 0.11.16 and Make. uv uses the Python version in
