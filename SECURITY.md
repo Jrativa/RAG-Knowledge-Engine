@@ -32,7 +32,9 @@ requests, including error logging. See the
 
 The optional web dashboard keeps human access tokens in encrypted
 `HttpOnly` session cookies and calls the API only from its server, so
-browser scripts never hold a bearer credential. Set a unique
+browser scripts never hold a bearer credential. A newly issued API key
+is shown once in the issuing response and is never stored by the
+dashboard. Set a unique
 `KE_WEB_SESSION_SECRET` of at least 32 random characters and serve the
 dashboard over HTTPS. `examples/local_issuer.py` signs in any subject and
 is only for loopback development. See the

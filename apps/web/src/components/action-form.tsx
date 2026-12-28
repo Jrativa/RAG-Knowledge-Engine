@@ -5,6 +5,7 @@ import { startTransition, useActionState, useEffect, useRef, type ReactNode } fr
 
 import type { FormState } from "@/lib/api";
 import { Button } from "@/components/ui";
+import { SecretValue } from "@/components/secret-value";
 
 type Action = (state: FormState, form: FormData) => Promise<FormState>;
 
@@ -74,6 +75,7 @@ export function ActionForm({
           ) : null}
         </p>
       ) : null}
+      {state.secret ? <SecretValue value={state.secret} /> : null}
     </form>
   );
 }

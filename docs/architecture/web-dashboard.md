@@ -6,10 +6,10 @@ API with the signed-in human's own access token, so the server-side RBAC and
 row-level security apply unchanged. Deployments that only integrate over
 the API can leave the dashboard out.
 
-Phase 7 arrives in four parts. The first two cover sign-in, workspaces,
-members, knowledge bases, documents, and their indexing and retrieval
-settings. Later parts add service accounts and keys, and retrieval
-comparisons and evaluations.
+Phase 7 arrives in four parts. The first three cover sign-in, workspaces,
+members, knowledge bases, documents, their indexing and retrieval settings,
+and service accounts with API keys. The last part adds retrieval comparisons
+and evaluations.
 
 ## Pages
 
@@ -22,6 +22,8 @@ comparisons and evaluations.
 | Documents | Upload PDF or TXT, watch indexing state, reindex, and delete |
 | Ingestion job | Status, attempts, pinned indexing version, and error code |
 | Settings | Rename, retrieval defaults, publish an indexing profile, profile history, and delete |
+| Service accounts | List and create accounts with a scope ceiling (owners and admins) |
+| Service account | Edit, suspend, change the ceiling, issue keys within it, and revoke keys |
 
 The documents and job pages refresh every few seconds while work is pending
 and the tab is visible. Uploads and reindexes send an `Idempotency-Key`
@@ -30,6 +32,12 @@ queue the work twice. Publishing a profile sends the version the page showed
 as `expected_version`, so a concurrent change returns a conflict instead of
 being overwritten. New profiles take effect only after documents are
 reindexed.
+
+A new API key appears once, in the response to the action that issued it,
+with a copy button. The dashboard does not store, log, or render it again,
+and reloading the page removes it. Key lists show metadata only. Editors and
+viewers see an explanation instead of the account pages, because the API
+restricts account management to owners and admins.
 
 ## Architecture
 
@@ -146,6 +154,10 @@ once and share the user ID shown in the header.
     document ready, rejected file types, reindex and its job, retrieval
     settings, publishing a new profile version, viewers cannot upload,
     non-members get 404, and deletion only once documents are cleaned up;
+  - service accounts: server-side scope checks, a one-time key that works
+    against the API with exactly its scopes and is not shown after reload,
+    suspension blocking issuance and pausing the key, immediate revocation,
+    and the owner-and-admin restriction;
   - sessions: `HttpOnly` cookies, forged cookies ignored, cross-site sign-out
     refused, and a CSP that does not break hydration.
 

@@ -70,7 +70,7 @@ pipelines, and agents do not need a human token. See the
 
 Phase 7 starts the optional [web dashboard](docs/architecture/web-dashboard.md)
 with OIDC sign-in, workspaces, members, knowledge bases, document uploads,
-and indexing and retrieval settings. It uses the same public API.
+indexing and retrieval settings, and service accounts with API keys. It uses the same public API.
 
 The committed [OpenAPI contract](docs/api/openapi.json) describes `/v1` and
 follows the [versioning policy](docs/api/versioning.md). The typed

@@ -152,4 +152,5 @@ wait_for "http://127.0.0.1:$api_port/health/ready" "API"
 pids+=($!)
 wait_for "$web_url/signin" "Dashboard"
 
-(cd apps/web && KE_E2E_WEB_URL="$web_url" npx playwright test "$@")
+(cd apps/web && KE_E2E_WEB_URL="$web_url" KE_E2E_API_URL="http://127.0.0.1:$api_port" \
+  npx playwright test "$@")

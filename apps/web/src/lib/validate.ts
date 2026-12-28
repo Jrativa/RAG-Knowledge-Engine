@@ -174,3 +174,29 @@ export function sourceFile(form: FormData, field = "file"): File {
 export function idempotencyKey(form: FormData): string {
   return uuidField(form, "idempotency_key");
 }
+
+export const SERVICE_SCOPES = [
+  "workspace:read",
+  "members:read",
+  "knowledge_bases:read",
+  "retrieval:query",
+  "documents:read",
+  "documents:write",
+  "evaluations:read",
+  "evaluations:write",
+] as const;
+export type ServiceScope = (typeof SERVICE_SCOPES)[number];
+export const SERVICE_ACCOUNT_STATUSES = ["active", "suspended"] as const;
+
+/** Checked scope boxes, deduplicated and in a stable order. */
+export function scopesField(form: FormData, field = "scopes", minimum = 0): ServiceScope[] {
+  const values = form.getAll(field);
+  if (values.some((value) => typeof value !== "string" || !(SERVICE_SCOPES as readonly string[]).includes(value))) {
+    throw new InvalidInput("Choose only supported scopes");
+  }
+  const chosen = SERVICE_SCOPES.filter((scope) => values.includes(scope));
+  if (chosen.length < minimum) {
+    throw new InvalidInput("Choose at least one scope");
+  }
+  return chosen;
+}

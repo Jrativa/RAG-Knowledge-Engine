@@ -27,6 +27,7 @@ export default async function WorkspaceLayout({
         </NavLink>
         <NavLink href={`${base}/knowledge-bases`}>Knowledge bases</NavLink>
         <NavLink href={`${base}/members`}>Members</NavLink>
+        <NavLink href={`${base}/service-accounts`}>Service accounts</NavLink>
       </nav>
       {children}
     </>

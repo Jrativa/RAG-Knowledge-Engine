@@ -9,6 +9,7 @@ import {
   memberRoleField,
   nameField,
   retrievalFields,
+  scopesField,
   sourceFile,
   uuidField,
   versionCursor,
@@ -124,5 +125,32 @@ describe("knowledge base inputs", () => {
     expect(versionCursor("3e2")).toBeUndefined();
     expect(versionCursor("99999999999")).toBeUndefined();
     expect(versionCursor(["1"])).toBeUndefined();
+  });
+});
+
+describe("service account scopes", () => {
+  function scopes(values: string[]): FormData {
+    const data = new FormData();
+    for (const value of values) data.append("scopes", value);
+    return data;
+  }
+
+  it("orders and deduplicates checked scopes", () => {
+    expect(scopesField(scopes(["retrieval:query", "workspace:read", "retrieval:query"]))).toEqual([
+      "workspace:read",
+      "retrieval:query",
+    ]);
+  });
+
+  it("allows an empty ceiling but requires a scope when asked", () => {
+    expect(scopesField(scopes([]))).toEqual([]);
+    expect(() => scopesField(scopes([]), "scopes", 1)).toThrow(InvalidInput);
+  });
+
+  it("rejects unknown scopes and files", () => {
+    expect(() => scopesField(scopes(["workspace:admin"]))).toThrow(InvalidInput);
+    const data = new FormData();
+    data.append("scopes", new File(["x"], "scope.txt"));
+    expect(() => scopesField(data)).toThrow(InvalidInput);
   });
 });

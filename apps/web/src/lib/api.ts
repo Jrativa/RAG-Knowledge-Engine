@@ -54,6 +54,14 @@ export async function api(): Promise<Api> {
 
 type Result<T> = { data?: T; error?: unknown; response: Response };
 
+/** Like expectOk, but returns null for 403 so the page can explain the restriction. */
+export async function expectAllowed<T>(result: Result<T>): Promise<T | null> {
+  if (result.response.status === 403) {
+    return null;
+  }
+  return expectOk(result);
+}
+
 /** Return the data, or leave the page: sign-in for 401 and not-found for 404. */
 export async function expectOk<T>(result: Result<T>): Promise<T> {
   const { response } = result;
@@ -75,6 +83,11 @@ export type FormState = {
   ok?: string;
   /** A follow-up page for the outcome, such as the job an upload queued. */
   link?: { href: string; label: string };
+  /**
+   * A one-time secret, such as a new API key. It reaches the browser only in
+   * this action response and is never stored by the dashboard.
+   */
+  secret?: string;
 };
 
 const MESSAGES: Record<number, string> = {
