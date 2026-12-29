@@ -49,6 +49,9 @@ describe("API result handling", () => {
     expect(await formError(result(422, { detail: [{ loc: ["body"], msg: "bad" }] }))).toEqual({
       error: "Check the values and try again.",
     });
+    expect(await formError(result(429, { detail: "Rate limit exceeded" }))).toEqual({
+      error: "Too many requests. Wait a minute and try again.",
+    });
     expect(await formError(result(500))).toEqual({ error: "Something went wrong. Try again." });
   });
 

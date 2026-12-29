@@ -20,7 +20,7 @@ class ModelIdentity:
 @dataclass(frozen=True, slots=True)
 class MetadataFilters:
     document_ids: tuple[UUID, ...] | None = None
-    content_type: Literal["application/pdf", "text/plain"] | None = None
+    content_type: Literal["text/plain", "application/pdf"] | None = None
     created_from: datetime | None = None
     created_before: datetime | None = None
 

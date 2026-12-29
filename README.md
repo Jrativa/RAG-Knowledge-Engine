@@ -73,6 +73,9 @@ with OIDC sign-in, workspaces, members, knowledge bases, document uploads,
 indexing and retrieval settings, service accounts with API keys, side-by-side
 retrieval comparisons, and evaluation datasets and reports. It uses the same public API.
 
+Phase 8 adds approximate HNSW dense search, per-credential
+[rate limits, and Prometheus metrics](docs/architecture/operations.md).
+
 The committed [OpenAPI contract](docs/api/openapi.json) describes `/v1` and
 follows the [versioning policy](docs/api/versioning.md). The typed
 [Python client](clients/python/README.md) wraps ingestion, retrieval,

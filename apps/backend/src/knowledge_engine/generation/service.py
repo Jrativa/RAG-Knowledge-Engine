@@ -4,6 +4,7 @@ from typing import Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from knowledge_engine.core.metrics import stage
 from knowledge_engine.core.usage import ProviderResult, TokenUsage
 from knowledge_engine.retrieval.models import Citation, RetrievalResult, SearchHit
 
@@ -70,14 +71,15 @@ def generate_answer(
     if generator is None:
         raise GenerationUnavailable
     try:
-        if record_usage is not None and isinstance(generator, MeteredGenerator):
-            response = generator.answer_with_usage(query, evidence)
-            record_usage(response.usage)
-            answer = response.value
-        else:
-            answer = generator.answer(query, evidence)
-            if record_usage is not None:
-                record_usage(None)
+        with stage("generation"):
+            if record_usage is not None and isinstance(generator, MeteredGenerator):
+                response = generator.answer_with_usage(query, evidence)
+                record_usage(response.usage)
+                answer = response.value
+            else:
+                answer = generator.answer(query, evidence)
+                if record_usage is not None:
+                    record_usage(None)
     except ValidationError:
         return GeneratedAnswer(None, True, [], generator.model, retrieval)
     except Exception:

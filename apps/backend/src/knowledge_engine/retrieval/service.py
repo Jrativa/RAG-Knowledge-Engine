@@ -4,6 +4,7 @@ from math import isfinite
 from typing import Protocol, runtime_checkable
 from uuid import UUID
 
+from knowledge_engine.core.metrics import stage
 from knowledge_engine.core.usage import ProviderResult, TokenUsage
 from knowledge_engine.knowledge_bases.models import (
     IndexingConfig,
@@ -79,28 +80,30 @@ class Retrieval:
         rewriter = self.rewriter if query_rewrite == "ollama" else None
         if query_rewrite == "ollama" and rewriter is None:
             raise RetrievalUnavailable("Query rewriter unavailable")
-        search_query = (
-            _rewrite(rewriter, query, record_rewrite_usage)
-            if rewriter is not None
-            else query
-        )
+        search_query = query
+        if rewriter is not None:
+            with stage("rewrite"):
+                search_query = _rewrite(rewriter, query, record_rewrite_usage)
         limit = top_k or settings.top_k
         candidate_limit = (
             min(100, 4 * limit)
             if reranker is not None or strategy == "hybrid"
             else limit
         )
-        candidates = self.search.search(
-            actor,
-            workspace,
-            kb,
-            filters,
-            candidate_limit,
-            dense=(model, self._encode(encoder, search_query, model))
-            if encoder is not None and model is not None
-            else None,
-            lexical=search_query if strategy != "dense" else None,
-        )
+        dense = None
+        if encoder is not None and model is not None:
+            with stage("encode"):
+                dense = (model, self._encode(encoder, search_query, model))
+        with stage(f"search_{strategy}"):
+            candidates = self.search.search(
+                actor,
+                workspace,
+                kb,
+                filters,
+                candidate_limit,
+                dense=dense,
+                lexical=search_query if strategy != "dense" else None,
+            )
         dense_hits = [
             replace(hit, dense_rank=rank)
             for rank, hit in enumerate(
@@ -125,9 +128,10 @@ class Retrieval:
         else:
             eligible = dense_hits if strategy == "dense" else lexical_hits
             candidate_count = len(candidates)
-        results = (
-            _rerank(reranker, query, eligible) if reranker is not None else eligible
-        )
+        results = eligible
+        if reranker is not None:
+            with stage("rerank"):
+                results = _rerank(reranker, query, eligible)
         return RetrievalResult(
             workspace,
             kb,

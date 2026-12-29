@@ -96,6 +96,7 @@ const MESSAGES: Record<number, string> = {
   409: "That conflicts with the current state. Refresh and try again.",
   413: "The file exceeds the upload size limit.",
   415: "Only PDF and TXT files are supported.",
+  429: "Too many requests. Wait a minute and try again.",
   503: "The service is temporarily unavailable. Try again shortly.",
 };
 

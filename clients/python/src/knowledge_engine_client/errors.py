@@ -40,6 +40,16 @@ class InvalidRequestError(APIError):
     """400, 413, or 422: the server rejected the request as invalid."""
 
 
+class RateLimitError(APIError):
+    """429: the credential exceeded a rate limit. Retry after retry_after seconds."""
+
+    def __init__(
+        self, status_code: int, detail: Any, retry_after: int | None = None
+    ) -> None:
+        super().__init__(status_code, detail)
+        self.retry_after = retry_after
+
+
 class ServiceUnavailableError(APIError):
     """503: a dependency such as storage or a model provider is unavailable."""
 
@@ -56,5 +66,10 @@ _BY_STATUS: dict[int, type[APIError]] = {
 }
 
 
-def error_for(status_code: int, detail: Any) -> APIError:
+def error_for(
+    status_code: int, detail: Any, retry_after: str | None = None
+) -> APIError:
+    if status_code == 429:
+        seconds = int(retry_after) if retry_after and retry_after.isdigit() else None
+        return RateLimitError(status_code, detail, seconds)
     return _BY_STATUS.get(status_code, APIError)(status_code, detail)

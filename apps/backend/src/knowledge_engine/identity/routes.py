@@ -3,15 +3,22 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 
+from knowledge_engine.core.rate_limit import (
+    MODEL_OPERATIONS,
+    Bucket,
+    Decision,
+    RateLimiter,
+)
 from knowledge_engine.identity.config import AuthSettings
 from knowledge_engine.identity.principal import (
+    HumanPrincipal,
     Principal,
     ServicePrincipal,
 )
@@ -74,7 +81,7 @@ def _service_auth_unavailable() -> HTTPException:
 
 
 type PrincipalAuthenticator = Callable[
-    [Response, HTTPAuthorizationCredentials | None], Awaitable[Principal]
+    [Request, Response, HTTPAuthorizationCredentials | None], Awaitable[Principal]
 ]
 
 AUTH_RESPONSES: dict[int | str, dict[str, object]] = {
@@ -83,12 +90,51 @@ AUTH_RESPONSES: dict[int | str, dict[str, object]] = {
         "description": "Authentication required",
         "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
     },
+    429: {
+        "model": AuthError,
+        "description": "Rate limit exceeded",
+        "headers": {"Retry-After": {"schema": {"type": "integer"}}},
+    },
     503: {"model": AuthError, "description": "Authentication unavailable"},
 }
 
 
+def _rate_limit_subject(principal: Principal) -> str:
+    # A service key is limited on its own, so rotating keys overlap cleanly.
+    if isinstance(principal, HumanPrincipal):
+        return f"human:{principal.id}"
+    return f"service:{principal.key_id}"
+
+
+async def _enforce_rate_limits(
+    limiter: RateLimiter, principal: Principal, request: Request, response: Response
+) -> None:
+    subject = _rate_limit_subject(principal)
+    buckets: list[Bucket] = ["requests"]
+    if getattr(request.scope.get("route"), "unique_id", None) in MODEL_OPERATIONS:
+        buckets.append("model")
+    for bucket in buckets:
+        decision: Decision = await run_in_threadpool(limiter.check, subject, bucket)
+        if bucket == "requests" or not decision.allowed:
+            response.headers["RateLimit-Limit"] = str(decision.limit)
+            response.headers["RateLimit-Remaining"] = str(decision.remaining)
+            response.headers["RateLimit-Reset"] = str(decision.reset_seconds)
+        if not decision.allowed:
+            raise HTTPException(
+                status_code=429,
+                detail="Rate limit exceeded",
+                headers={
+                    "Retry-After": str(decision.reset_seconds),
+                    "RateLimit-Limit": str(decision.limit),
+                    "RateLimit-Remaining": "0",
+                    "RateLimit-Reset": str(decision.reset_seconds),
+                    "Cache-Control": "no-store",
+                },
+            )
+
+
 def create_principal_authenticator(
-    engine: Engine, settings: AuthSettings
+    engine: Engine, settings: AuthSettings, limiter: RateLimiter | None = None
 ) -> PrincipalAuthenticator:
     verifier = None
     if settings.issuer and settings.audience and settings.jwks_url:
@@ -99,8 +145,18 @@ def create_principal_authenticator(
         )
 
     async def authenticate(
+        request: Request,
         response: Response,
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    ) -> Principal:
+        principal = await identify(response, credentials)
+        if limiter is not None:
+            await _enforce_rate_limits(limiter, principal, request, response)
+        return principal
+
+    async def identify(
+        response: Response,
+        credentials: HTTPAuthorizationCredentials | None,
     ) -> Principal:
         if credentials is None:
             raise unauthorized()

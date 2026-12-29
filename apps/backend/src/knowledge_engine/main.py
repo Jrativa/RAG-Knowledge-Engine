@@ -10,7 +10,9 @@ from sqlalchemy.exc import SQLAlchemyError
 from knowledge_engine.core.config import DatabaseSettings, Settings
 from knowledge_engine.core.database import create_database_engine, database_is_ready
 from knowledge_engine.core.logging import configure_logging
+from knowledge_engine.core.metrics import MetricsSettings, install_metrics
 from knowledge_engine.core.openapi import API_VERSION, operation_id
+from knowledge_engine.core.rate_limit import RateLimitSettings, create_rate_limiter
 from knowledge_engine.documents.processing import (
     EmbeddingCatalog,
     RemoteEmbeddingModel,
@@ -66,6 +68,8 @@ def create_app(
     generator: Generator | None = None,
     query_rewriter: QueryRewriter | None = None,
     remote_embedder: RemoteEmbeddingModel | None = None,
+    rate_limit_settings: RateLimitSettings | None = None,
+    metrics_settings: MetricsSettings | None = None,
 ) -> FastAPI:
     settings = Settings()
     configure_logging(settings.log_level)
@@ -97,8 +101,11 @@ def create_app(
         lifespan=lifespan,
         generate_unique_id_function=operation_id,
     )
+    install_metrics(app, metrics_settings or MetricsSettings())
     authenticate = create_principal_authenticator(
-        engine, auth_settings if auth_settings is not None else AuthSettings()
+        engine,
+        auth_settings if auth_settings is not None else AuthSettings(),
+        create_rate_limiter(rate_limit_settings or RateLimitSettings()),
     )
     app.include_router(create_identity_router(engine, authenticate))
     app.include_router(create_workspace_router(engine, authenticate))

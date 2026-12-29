@@ -54,6 +54,8 @@ jobs:
         run: make integration-retrieval
       - name: Verify approximate dense search with HNSW
         run: make integration-hnsw
+      - name: Verify shared rate limits with Redis
+        run: make integration-operations
       - name: Verify versioned workspace evaluation
         run: make integration-evaluation
       - name: Stop Compose stack

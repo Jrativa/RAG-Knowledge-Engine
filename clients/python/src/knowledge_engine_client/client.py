@@ -142,7 +142,9 @@ class _Session:
             detail = response.json().get("detail", response.reason_phrase)
         except (ValueError, AttributeError):
             detail = response.reason_phrase
-        raise error_for(response.status_code, detail)
+        raise error_for(
+            response.status_code, detail, response.headers.get("retry-after")
+        )
 
 
 def _pages(fetch: Callable[[str | None], Any]) -> Iterator[Any]:

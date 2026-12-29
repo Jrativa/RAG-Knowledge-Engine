@@ -14,6 +14,7 @@ from knowledge_engine_client import (
     NotFoundError,
     PermissionDeniedError,
     ProvisioningClient,
+    RateLimitError,
     ServiceUnavailableError,
     TransportError,
 )
@@ -171,6 +172,25 @@ def test_maps_status_codes_to_errors(
     assert type(raised.value) is error
     assert raised.value.status_code == status and raised.value.detail == "Nope"
     assert KEY not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("header", "seconds"), [("17", 17), ("soon", None), (None, None)]
+)
+def test_rate_limits_expose_retry_after(
+    engine: KnowledgeEngine,
+    recorder: Recorder,
+    header: str | None,
+    seconds: int | None,
+) -> None:
+    headers = {"Retry-After": header} if header is not None else {}
+    recorder.replies.append(
+        httpx.Response(429, json={"detail": "Rate limit exceeded"}, headers=headers)
+    )
+    with pytest.raises(RateLimitError) as raised:
+        engine.retrieve(WS, KB, "question")
+    assert raised.value.status_code == 429
+    assert raised.value.retry_after == seconds
 
 
 def test_error_without_json_body_uses_the_reason(

@@ -22,9 +22,10 @@ compose=(docker compose --project-name "$project" --env-file "$environment_file"
   -f compose.yaml -f infra/postgres/compose.identity-test.yaml)
 
 services=(db)
-if [[ "$marker" == ingestion_integration ]]; then
+if [[ "$marker" == ingestion_integration || "$marker" == operations_integration ]]; then
   compose+=(-f infra/postgres/compose.ingestion-test.yaml)
-  services+=(seaweedfs redis)
+  services+=(redis)
+  [[ "$marker" == ingestion_integration ]] && services+=(seaweedfs)
   KE_INGESTION_WORKER_PASSWORD="$(openssl rand -hex 32)"
   KE_S3_ACCESS_KEY="$(openssl rand -hex 16)"
   KE_S3_SECRET_KEY="$(openssl rand -hex 32)"
@@ -50,6 +51,11 @@ trap cleanup EXIT
 
 "${compose[@]}" up --wait --wait-timeout 90 "${services[@]}"
 published_address="$("${compose[@]}" port db 5432)"
+
+if [[ "$marker" == operations_integration ]]; then
+  redis_address="$("${compose[@]}" port redis 6379)"
+  export KE_RATE_LIMIT_REDIS_URL="redis://:$KE_REDIS_PASSWORD@$redis_address/1"
+fi
 
 if [[ "$marker" == ingestion_integration ]]; then
   s3_address="$("${compose[@]}" port seaweedfs 8333)"

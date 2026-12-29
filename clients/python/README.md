@@ -83,8 +83,9 @@ See the [provisioning API](../../docs/api/provisioning.md).
   strings and timestamps are ISO 8601 strings.
 - Non-success responses raise subclasses of `APIError`:
   `AuthenticationError` (401), `PermissionDeniedError` (403), `NotFoundError`
-  (404), `ConflictError` (409), `InvalidRequestError` (400, 413, 422), and
-  `ServiceUnavailableError` (503). `status_code` and `detail` carry the
+  (404), `ConflictError` (409), `InvalidRequestError` (400, 413, 422),
+  `RateLimitError` (429, with `retry_after` in seconds when the server sends
+  it), and `ServiceUnavailableError` (503). `status_code` and `detail` carry the
   server's response. Network failures raise `TransportError`. Every error
   derives from `KnowledgeEngineError`, and none includes the credential.
 - The base URL must use HTTPS, or plain HTTP on a loopback host. Redirects

@@ -30,6 +30,8 @@ services:
   api:
     environment:
       <<: [*storage, *embedding]
+      # Rate limit counters use database 1, apart from the Celery queue.
+      KE_RATE_LIMIT_REDIS_URL: redis://:${KE_REDIS_PASSWORD:?Set KE_REDIS_PASSWORD}@redis:6379/1
 
   redis:
     image: redis:7.4.7-bookworm

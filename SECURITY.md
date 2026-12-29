@@ -75,3 +75,12 @@ A remote embedding provider, when configured, receives every indexed chunk
 and every dense query. Provider API keys are read from the environment, never
 logged, and refused over plain HTTP to a non-loopback host. See the
 [retrieval design](docs/adr/0009-dense-retrieval-and-reranking.md).
+
+Each human and service key has per-minute request limits, with a smaller
+limit for retrieval, generation, evaluations, and ingestion. Run several API
+replicas with `KE_RATE_LIMIT_REDIS_URL` so they share counters. When Redis
+is unavailable, requests are allowed and the failure is logged, so treat the
+limits as capacity protection, not as an access control. `/metrics` is off
+unless `KE_METRICS_TOKEN` is set; its labels carry route templates, never
+tenant or credential values. Restrict it to the monitoring network anyway.
+See [rate limits and metrics](docs/architecture/operations.md).

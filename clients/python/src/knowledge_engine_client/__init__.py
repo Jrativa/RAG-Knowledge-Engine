@@ -9,6 +9,7 @@ from knowledge_engine_client.errors import (
     KnowledgeEngineError,
     NotFoundError,
     PermissionDeniedError,
+    RateLimitError,
     ServiceUnavailableError,
     TransportError,
 )
@@ -23,6 +24,7 @@ __all__ = [
     "NotFoundError",
     "PermissionDeniedError",
     "ProvisioningClient",
+    "RateLimitError",
     "ServiceUnavailableError",
     "TransportError",
 ]
