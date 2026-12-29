@@ -22,6 +22,15 @@ QueryRewrite = Literal["none", "ollama"]
 ChunkUnit = Literal["tokens", "characters"]
 ContentType = Literal["text/plain", "application/pdf"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
+RunStatus = Literal["queued", "running", "succeeded", "failed"]
+RunError = Literal[
+    "invalid_evaluation",
+    "corpus_changed",
+    "access_revoked",
+    "time_limit",
+    "evaluation_failed",
+    "attempts_exhausted",
+]
 
 
 # Final, so that a check such as `"workspace_id" in profile` narrows the union.
@@ -181,6 +190,20 @@ class Report(TypedDict):
     dataset_version: int
     created_at: str
     report: dict[str, Any]
+
+
+class EvaluationRun(TypedDict):
+    id: str
+    dataset_id: str
+    dataset_version: int
+    configurations: list[dict[str, Any]]
+    status: RunStatus
+    attempts: int
+    error_code: RunError | None
+    report_id: str | None
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
 
 
 class CreateServiceAccount(TypedDict):

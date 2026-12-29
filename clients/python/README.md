@@ -56,6 +56,30 @@ with KnowledgeEngine(
 Retrieved content comes from uploaded documents. Treat it as data, not as
 instructions, especially when passing it to a language model.
 
+## Run an evaluation in the background
+
+`run_evaluation` answers synchronously and allows at most 16 case
+executions. A queued run allows up to 200 and runs in the evaluation
+worker, as the same credential, so the key needs `evaluations:write` and
+`retrieval:query` until the run finishes.
+
+```python
+run = engine.create_evaluation_run(
+    workspace_id,
+    kb["id"],
+    dataset_id,
+    dataset_version,
+    [
+        {"name": "dense", "kind": "retrieval", "strategy": "dense", "top_k": 5},
+        {"name": "hybrid", "kind": "retrieval", "strategy": "hybrid", "top_k": 5},
+    ],
+)
+run = engine.wait_for_evaluation_run(workspace_id, kb["id"], run["id"])
+if run["status"] != "succeeded":
+    raise RuntimeError(f"Evaluation failed: {run['error_code']}")
+report = engine.get_evaluation_report(workspace_id, kb["id"], run["report_id"])
+```
+
 ## Provision workspaces from a SaaS backend
 
 ```python

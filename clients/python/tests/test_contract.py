@@ -40,6 +40,7 @@ SHAPES = {
     types.RetrievalResult: "RetrievalResult",
     types.GeneratedAnswer: "GeneratedAnswer",
     types.Report: "Report",
+    types.EvaluationRun: "EvaluationRun",
     types.CreateServiceAccount: "CreateServiceAccount",
     types.ProvisionedWorkspace: "ProvisionedWorkspace",
     types.ServiceKey: "ServiceKey",
@@ -52,6 +53,8 @@ ENUMS = {
     types.QueryRewrite: "QueryRewrite",
     types.ChunkUnit: "ChunkUnit",
     types.ContentType: "ContentType",
+    types.RunStatus: "RunStatus",
+    types.RunError: "RunError",
 }
 
 
@@ -119,6 +122,7 @@ def test_request_bodies_only_use_contract_fields() -> None:
         retrieval_config={"top_k": 5},
     )
     engine.run_evaluation(ws, kb, uuid4(), 1, [{"kind": "retrieval"}])
+    engine.create_evaluation_run(ws, kb, uuid4(), 1, [{"kind": "retrieval"}])
     provisioning = ProvisioningClient(
         "https://ke.example.test", "prov", transport=transport
     )
@@ -130,7 +134,7 @@ def test_request_bodies_only_use_contract_fields() -> None:
     )
     provisioning.issue_bootstrap_key("ref", ["workspace:read"], expires_in_days=7)
 
-    assert len(sent) == 6
+    assert len(sent) == 7
     for operation, body in sent:
         assert set(body) <= _request_properties(operation), operation
         # Every optional argument was supplied, so every field must be sent.

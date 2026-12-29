@@ -102,7 +102,7 @@ export async function runEvaluation(_state: FormState, form: FormData): Promise<
     }
     const topK = integerField(form, "top_k", 1, 100);
     const result = await (await api()).POST(
-      "/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}/evaluations",
+      "/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}/evaluation-runs",
       {
         params: { path: scope(form) },
         body: {
@@ -117,12 +117,12 @@ export async function runEvaluation(_state: FormState, form: FormData): Promise<
       },
     );
     if (!result.data) {
-      if (result.response.status === 503) {
-        return { error: "The evaluation runner is busy or the run timed out. Try again later." };
+      if (result.response.status === 409) {
+        return { error: "Five evaluations are already queued or running in this workspace. Wait for one to finish." };
       }
       return formError(result);
     }
-    target = `${base(form)}/reports/${result.data.id}`;
+    target = `${base(form)}/runs/${result.data.id}`;
     return {};
   });
   if (target) {

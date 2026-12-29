@@ -67,7 +67,11 @@ trusted integrations and keep their lifetime short. A key with
 `documents:write` can upload, reindex, and delete sources, which consumes
 storage and worker capacity, so grant it only to ingestion integrations.
 `evaluations:write` runs synchronous evaluations that hold an API process
-slot and call providers, so grant it only to trusted CI or quality tooling. Generation
+slot and queues evaluation runs that occupy the evaluation worker, and both
+call providers, so grant it only to trusted CI or quality tooling. The
+evaluation worker uses the runtime database credential, because it acts as
+the requester and every transaction checks that requester's access again.
+Give it the same protection as the API's credential. Generation
 sends bounded source content and the question to the operator-configured
 Ollama origin or OpenAI-compatible endpoint. Keep that network and its logs
 private, and review a hosted provider's data retention before enabling it.

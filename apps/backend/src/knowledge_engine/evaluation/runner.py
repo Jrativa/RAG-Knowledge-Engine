@@ -23,6 +23,7 @@ from knowledge_engine.evaluation.pricing import EvaluationPricing, estimate
 from knowledge_engine.evaluation.repository import (
     EvaluationDeadlineExceeded,
     Evaluations,
+    ReportSaved,
     digest,
 )
 from knowledge_engine.generation.service import (
@@ -44,8 +45,12 @@ from knowledge_engine.retrieval.models import (
 from knowledge_engine.retrieval.service import Retrieval
 from knowledge_engine.workspaces.models import WorkspaceConflict
 
+# Synchronous requests hold an API process, so they stay small.
 MAX_CASE_EXECUTIONS = 16
 DEADLINE_SECONDS = 120
+# Queued runs execute in a worker. The lease in migration 0017 outlasts this.
+MAX_RUN_CASE_EXECUTIONS = 200
+RUN_DEADLINE_SECONDS = 600
 
 
 class InvalidEvaluation(ValueError):
@@ -56,9 +61,13 @@ class EvaluationUnavailable(Exception):
     pass
 
 
+class EvaluationTimeLimit(EvaluationUnavailable):
+    pass
+
+
 def _check_deadline(deadline: float) -> None:
     if monotonic() >= deadline:
-        raise EvaluationUnavailable("Evaluation time limit exceeded")
+        raise EvaluationTimeLimit("Evaluation time limit exceeded")
 
 
 def _milliseconds(started: float) -> float:
@@ -101,6 +110,38 @@ class EvaluationRunner:
     def close(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
 
+    @staticmethod
+    def check_size(
+        version: DatasetVersion, request: RunRequest, max_executions: int
+    ) -> None:
+        if len(version.cases) * len(request.configurations) > max_executions:
+            raise InvalidEvaluation(
+                f"At most {max_executions} case executions per report"
+            )
+
+    def execute(
+        self,
+        repository: Evaluations,
+        request: RunRequest,
+        *,
+        on_saved: ReportSaved | None = None,
+    ) -> Report:
+        """Run a queued evaluation in the calling thread, as the requester."""
+        version = repository.version(
+            request.dataset_id, request.dataset_version, write=True
+        )
+        try:
+            return self._run(
+                repository,
+                version,
+                request,
+                monotonic() + RUN_DEADLINE_SECONDS,
+                MAX_RUN_CASE_EXECUTIONS,
+                on_saved,
+            )
+        except EvaluationDeadlineExceeded:
+            raise EvaluationTimeLimit("Evaluation time limit exceeded") from None
+
     def run(self, repository: Evaluations, request: RunRequest) -> Report:
         version = repository.version(
             request.dataset_id, request.dataset_version, write=True
@@ -110,7 +151,7 @@ class EvaluationRunner:
         deadline = monotonic() + DEADLINE_SECONDS
         try:
             future = self._executor.submit(
-                self._run, repository, version, request, deadline
+                self._run, repository, version, request, deadline, MAX_CASE_EXECUTIONS
             )
         except RuntimeError:
             self._slot.release()
@@ -119,7 +160,7 @@ class EvaluationRunner:
         try:
             return future.result(timeout=DEADLINE_SECONDS)
         except (TimeoutError, EvaluationDeadlineExceeded):
-            raise EvaluationUnavailable("Evaluation time limit exceeded") from None
+            raise EvaluationTimeLimit("Evaluation time limit exceeded") from None
 
     def _run(
         self,
@@ -127,12 +168,11 @@ class EvaluationRunner:
         version: DatasetVersion,
         request: RunRequest,
         deadline: float,
+        max_executions: int,
+        on_saved: ReportSaved | None = None,
     ) -> Report:
         started = monotonic()
-        if len(version.cases) * len(request.configurations) > MAX_CASE_EXECUTIONS:
-            raise InvalidEvaluation(
-                f"At most {MAX_CASE_EXECUTIONS} case executions per report"
-            )
+        self.check_size(version, request, max_executions)
         profile = self.retrieval.bases.profile(
             repository.actor, repository.workspace, repository.kb
         )
@@ -183,7 +223,9 @@ class EvaluationRunner:
             "experiments": experiments,
         }
         _check_deadline(deadline)
-        return repository.save(version, indexing, payload, deadline=deadline)
+        return repository.save(
+            version, indexing, payload, deadline=deadline, on_saved=on_saved
+        )
 
     def _experiment(
         self,

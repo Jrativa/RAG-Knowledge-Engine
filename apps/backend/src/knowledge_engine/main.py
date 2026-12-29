@@ -23,31 +23,18 @@ from knowledge_engine.documents.remote_embeddings import (
 )
 from knowledge_engine.documents.routes import create_document_router
 from knowledge_engine.documents.storage import S3Storage, SourceStorage, StorageSettings
-from knowledge_engine.evaluation.pricing import EvaluationPricing
+from knowledge_engine.evaluation.assembly import create_evaluation_runner
 from knowledge_engine.evaluation.routes import create_evaluation_router
-from knowledge_engine.evaluation.runner import EvaluationRunner
-from knowledge_engine.generation.providers import GenerationSettings, create_generator
 from knowledge_engine.generation.service import Generator
 from knowledge_engine.identity.config import AuthSettings
 from knowledge_engine.identity.routes import (
     create_identity_router,
     create_principal_authenticator,
 )
-from knowledge_engine.knowledge_bases.repository import KnowledgeBases
 from knowledge_engine.knowledge_bases.routes import create_knowledge_base_router
 from knowledge_engine.provisioning.routes import create_provisioning_router
-from knowledge_engine.retrieval.providers import (
-    LocalCrossEncoder,
-    LocalQueryEncoder,
-    QueryEncoder,
-    QueryRewriter,
-    RemoteQueryEncoder,
-    Reranker,
-)
-from knowledge_engine.retrieval.repository import CandidateSearch
-from knowledge_engine.retrieval.rewrite import RewriteSettings, create_rewriter
+from knowledge_engine.retrieval.providers import QueryEncoder, QueryRewriter, Reranker
 from knowledge_engine.retrieval.routes import create_retrieval_router
-from knowledge_engine.retrieval.service import Retrieval
 from knowledge_engine.service_accounts.routes import create_service_account_router
 from knowledge_engine.workers.ingestion import load_sentence_transformer
 from knowledge_engine.workspaces.routes import create_workspace_router
@@ -120,23 +107,16 @@ def create_app(
         create_document_router(engine, authenticate, source_storage, embeddings)
     )
 
-    if reranker is None and settings.reranker_enabled:
-        reranker = LocalCrossEncoder()
-    if generator is None:
-        generator = create_generator(GenerationSettings())
-    if query_rewriter is None:
-        query_rewriter = create_rewriter(RewriteSettings())
-    encoders: list[QueryEncoder] = [query_encoder or LocalQueryEncoder()]
-    if remote_embedder is not None:
-        encoders.append(RemoteQueryEncoder(remote_embedder))
-    retrieval = Retrieval(
-        KnowledgeBases(engine),
-        CandidateSearch(engine),
-        encoders,
-        reranker,
-        query_rewriter,
+    evaluation_runner = create_evaluation_runner(
+        engine,
+        reranker_enabled=settings.reranker_enabled,
+        remote_embedder=remote_embedder,
+        query_encoder=query_encoder,
+        reranker=reranker,
+        generator=generator,
+        query_rewriter=query_rewriter,
     )
-    evaluation_runner = EvaluationRunner(retrieval, generator, EvaluationPricing())
+    retrieval = evaluation_runner.retrieval
     app.include_router(
         create_evaluation_router(engine, authenticate, evaluation_runner)
     )
@@ -144,10 +124,10 @@ def create_app(
         create_retrieval_router(
             engine,
             authenticate,
-            encoders,
-            reranker,
-            generator,
-            query_rewriter,
+            retrieval.encoders,
+            retrieval.reranker,
+            evaluation_runner.generator,
+            retrieval.rewriter,
         )
     )
 

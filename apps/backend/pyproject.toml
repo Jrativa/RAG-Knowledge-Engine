@@ -70,6 +70,7 @@ markers = [
     "retrieval_integration: isolates retrieval in disposable PostgreSQL",
     "hnsw_integration: checks approximate dense search in disposable PostgreSQL",
     "operations_integration: checks shared rate limits against a real Redis",
+    "evaluation_runs_integration: checks queued evaluation runs in disposable PostgreSQL",
     "evaluation_integration: exercises evaluation in disposable PostgreSQL",
     "retrieval_benchmark: compares dense and hybrid with real pinned embeddings",
     "knowledge_base_integration: writes only to a disposable knowledge base test database",

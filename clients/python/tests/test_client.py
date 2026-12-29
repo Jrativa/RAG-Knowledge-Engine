@@ -265,6 +265,36 @@ def test_wait_for_job_times_out(
         engine.wait_for_job(WS, KB, uuid4(), timeout=2.0, interval=1.0)
 
 
+def test_evaluation_runs_queue_and_wait(
+    engine: KnowledgeEngine, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleeps: list[float] = []
+    monkeypatch.setattr(time, "sleep", sleeps.append)
+    run = str(uuid4())
+    recorder.replies += [
+        httpx.Response(202, json={"id": run, "status": "queued"}),
+        httpx.Response(200, json={"id": run, "status": "running"}),
+        httpx.Response(200, json={"id": run, "status": "succeeded"}),
+    ]
+    queued = engine.create_evaluation_run(WS, KB, uuid4(), 2, [{"kind": "retrieval"}])
+    assert recorder.last.method == "POST"
+    assert recorder.last.url.path.endswith(f"/knowledge-bases/{KB}/evaluation-runs")
+    finished = engine.wait_for_evaluation_run(WS, KB, queued["id"], interval=0.5)
+    assert finished["status"] == "succeeded" and sleeps == [0.5]
+    assert recorder.last.url.path.endswith(f"/evaluation-runs/{run}")
+
+
+def test_wait_for_evaluation_run_times_out(
+    engine: KnowledgeEngine, recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = iter([0.0, 0.0, 2.0])
+    monkeypatch.setattr(time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    recorder.replies += [httpx.Response(200, json={"status": "queued"})] * 2
+    with pytest.raises(TimeoutError):
+        engine.wait_for_evaluation_run(WS, KB, uuid4(), timeout=3.0, interval=2.0)
+
+
 def test_delete_returns_none_on_204(
     engine: KnowledgeEngine, recorder: Recorder
 ) -> None:

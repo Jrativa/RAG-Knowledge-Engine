@@ -52,7 +52,8 @@ class EvaluationCase(Input):
 
 class DatasetContent(Input):
     document_ids: Annotated[list[UUID], Field(min_length=1, max_length=100)]
-    cases: Annotated[list[EvaluationCase], Field(min_length=1, max_length=12)]
+    # Runs above the synchronous limit must use evaluation runs.
+    cases: Annotated[list[EvaluationCase], Field(min_length=1, max_length=50)]
 
     @model_validator(mode="after")
     def validate_dataset(self) -> Self:
@@ -140,3 +141,51 @@ class ReportSummary(BaseModel):
 
 class Report(ReportSummary):
     report: dict[str, object]
+
+
+type RunStatus = Literal["queued", "running", "succeeded", "failed"]
+type RunError = Literal[
+    "invalid_evaluation",
+    "corpus_changed",
+    "access_revoked",
+    "time_limit",
+    "evaluation_failed",
+    "attempts_exhausted",
+]
+
+
+# Response copies of the experiment inputs. Reusing the input models in a
+# response would rename their schemas in the committed contract.
+class RunRetrievalConfig(BaseModel):
+    name: str
+    kind: Literal["retrieval", "generation"]
+    strategy: RetrievalStrategy
+    ranking_mode: RankingMode
+    query_rewrite: QueryRewrite
+    top_k: int
+
+
+class RunLongContextConfig(BaseModel):
+    name: str
+    kind: Literal["long_context"]
+
+
+type RunConfiguration = Annotated[
+    RunRetrievalConfig | RunLongContextConfig, Field(discriminator="kind")
+]
+
+
+class EvaluationRun(BaseModel):
+    """An evaluation queued for a worker. report_id is set once it succeeds."""
+
+    id: UUID
+    dataset_id: UUID
+    dataset_version: int
+    configurations: list[RunConfiguration]
+    status: RunStatus
+    attempts: int
+    error_code: RunError | None
+    report_id: UUID | None
+    created_at: datetime
+    started_at: datetime | None
+    finished_at: datetime | None

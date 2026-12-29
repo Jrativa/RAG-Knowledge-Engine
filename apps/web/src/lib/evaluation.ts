@@ -4,10 +4,11 @@
  * contract, so they are read defensively.
  */
 
+import type { components } from "@/lib/api-schema";
 import { InvalidInput } from "@/lib/validate";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const MAX_CASES = 12;
+const MAX_CASES = 50;
 
 export type EvaluationCase = {
   id: string;
@@ -210,4 +211,25 @@ export function metricNames(experiments: ExperimentSummary[]): string[] {
 
 export function formatScore(value: number | null | undefined): string {
   return typeof value === "number" ? value.toFixed(3) : "—";
+}
+
+export type RunStatus = components["schemas"]["RunStatus"];
+export type RunError = components["schemas"]["RunError"];
+
+/** True while the worker may still change the run. */
+export function runPending(status: RunStatus): boolean {
+  return status === "queued" || status === "running";
+}
+
+const RUN_ERRORS: Record<RunError, string> = {
+  invalid_evaluation: "The dataset or configurations cannot be evaluated, for example because the full corpus is too large for the long-context baseline.",
+  corpus_changed: "A document or the indexing profile changed during the run. Publish a new dataset version and run it again.",
+  access_revoked: "The account that queued the run lost access to this knowledge base before it finished.",
+  time_limit: "The run exceeded its 10 minute limit. Try fewer cases or configurations.",
+  evaluation_failed: "The run failed after its retries. Check that the model providers are available.",
+  attempts_exhausted: "The worker stopped responding during every attempt.",
+};
+
+export function runErrorMessage(code: RunError | null | undefined): string {
+  return code ? RUN_ERRORS[code] : "The run failed.";
 }

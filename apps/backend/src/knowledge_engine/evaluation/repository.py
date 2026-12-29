@@ -1,6 +1,6 @@
 import hashlib
 import json
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from time import monotonic
 from uuid import UUID
@@ -13,6 +13,8 @@ from knowledge_engine.evaluation.models import (
     Dataset,
     DatasetContent,
     DatasetVersion,
+    EvaluationRun,
+    Experiment,
     Report,
     ReportSummary,
 )
@@ -42,7 +44,21 @@ _SERVICE_WRITE = (
 )
 
 
+MAX_ACTIVE_RUNS = 5
+_RUN_COLUMNS = (
+    "id, dataset_id, dataset_version, configurations, status, attempts, "
+    "error_code, report_id, created_at, started_at, finished_at"
+)
+
+# Runs inside the report transaction once the report row exists.
+type ReportSaved = Callable[[Connection, UUID], None]
+
+
 class EvaluationDeadlineExceeded(Exception):
+    pass
+
+
+class TooManyActiveRuns(Exception):
     pass
 
 
@@ -301,6 +317,7 @@ class Evaluations:
         payload: dict[str, object],
         *,
         deadline: float,
+        on_saved: ReportSaved | None = None,
     ) -> Report:
         with self._transaction(write=True) as conn:
             self._check(conn, version, indexing_version, lock=True)
@@ -328,6 +345,8 @@ class Evaluations:
             )
             if monotonic() >= deadline:
                 raise EvaluationDeadlineExceeded
+            if on_saved is not None:
+                on_saved(conn, row["id"])
             return Report.model_validate(row)
 
     def list_reports(self, after: UUID | None, limit: int) -> list[ReportSummary]:
@@ -363,3 +382,81 @@ class Evaluations:
             if row is None:
                 raise WorkspaceNotFound("Evaluation report not found")
             return Report.model_validate(row)
+
+    def create_run(
+        self, version: DatasetVersion, configurations: Sequence[Experiment]
+    ) -> EvaluationRun:
+        """Queue a run as the current actor, who the worker will act as."""
+        human = None if isinstance(self.actor, ServicePrincipal) else self.actor
+        service = self.actor if isinstance(self.actor, ServicePrincipal) else None
+        # The write authorization locks the workspace, so this count holds.
+        with self._transaction(write=True) as conn:
+            active = conn.scalar(
+                text(
+                    "SELECT count(*) FROM knowledge_engine.evaluation_runs "
+                    "WHERE workspace_id = :workspace "
+                    "AND status IN ('queued', 'running')"
+                ),
+                self.scope,
+            )
+            if active is not None and active >= MAX_ACTIVE_RUNS:
+                raise TooManyActiveRuns
+            row = (
+                conn.execute(
+                    text(
+                        "INSERT INTO knowledge_engine.evaluation_runs "
+                        "(workspace_id, knowledge_base_id, dataset_id, "
+                        "dataset_version, configurations, requested_by, "
+                        "service_account_id, service_key_id) "
+                        "VALUES (:workspace, :kb, :dataset, :version, "
+                        "CAST(:configurations AS jsonb), :human, :account, :key) "
+                        f"RETURNING {_RUN_COLUMNS}"
+                    ),
+                    {
+                        **self.scope,
+                        "dataset": version.dataset_id,
+                        "version": version.version,
+                        "configurations": json.dumps(
+                            [item.model_dump(mode="json") for item in configurations]
+                        ),
+                        "human": human,
+                        "account": service.id if service is not None else None,
+                        "key": service.key_id if service is not None else None,
+                    },
+                )
+                .mappings()
+                .one()
+            )
+            return EvaluationRun.model_validate(row)
+
+    def list_runs(self, after: UUID | None, limit: int) -> list[EvaluationRun]:
+        with self._transaction() as conn:
+            rows = conn.execute(
+                text(
+                    f"SELECT {_RUN_COLUMNS} FROM knowledge_engine.evaluation_runs "
+                    f"WHERE {_SCOPE} "
+                    "AND (CAST(:after AS uuid) IS NULL OR id > CAST(:after AS uuid)) "
+                    "ORDER BY id LIMIT :limit"
+                ),
+                {**self.scope, "after": after, "limit": limit},
+            )
+            runs = [EvaluationRun.model_validate(row) for row in rows.mappings()]
+            self._recheck_empty(conn, runs)
+            return runs
+
+    def run(self, run_id: UUID) -> EvaluationRun:
+        with self._transaction() as conn:
+            row = (
+                conn.execute(
+                    text(
+                        f"SELECT {_RUN_COLUMNS} FROM knowledge_engine.evaluation_runs "
+                        f"WHERE {_SCOPE} AND id = :id"
+                    ),
+                    {**self.scope, "id": run_id},
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if row is None:
+                raise WorkspaceNotFound("Evaluation run not found")
+            return EvaluationRun.model_validate(row)

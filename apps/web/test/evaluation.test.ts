@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { exampleCases, formatScore, metricNames, parseCases, summarizeReport } from "@/lib/evaluation";
+import {
+  exampleCases,
+  formatScore,
+  metricNames,
+  parseCases,
+  runErrorMessage,
+  runPending,
+  summarizeReport,
+} from "@/lib/evaluation";
 import { InvalidInput } from "@/lib/validate";
 
 const DOC = "4F0C2A8E-7C1D-4B1E-9A51-1D2F3C4B5A69";
@@ -20,7 +28,7 @@ describe("parseCases", () => {
     ["not json", "{"],
     ["an object", "{}"],
     ["an empty list", "[]"],
-    ["too many cases", JSON.stringify(Array.from({ length: 13 }, (_, i) => ({ id: `c${i}`, query: "q" })))],
+    ["too many cases", JSON.stringify(Array.from({ length: 51 }, (_, i) => ({ id: `c${i}`, query: "q" })))],
     ["duplicate ids", JSON.stringify([{ id: "a", query: "q" }, { id: "a", query: "r" }])],
     ["a blank query", JSON.stringify([{ id: "a", query: " " }])],
     ["a long query", JSON.stringify([{ id: "a", query: "x".repeat(1001) }])],
@@ -78,5 +86,20 @@ describe("summarizeReport", () => {
   it("formats missing scores as a dash", () => {
     expect(formatScore(null)).toBe("—");
     expect(formatScore(0.5)).toBe("0.500");
+  });
+});
+
+describe("evaluation runs", () => {
+  it("knows which states can still change", () => {
+    expect(runPending("queued")).toBe(true);
+    expect(runPending("running")).toBe(true);
+    expect(runPending("succeeded")).toBe(false);
+    expect(runPending("failed")).toBe(false);
+  });
+
+  it("explains every failure code", () => {
+    expect(runErrorMessage("access_revoked")).toMatch(/lost access/);
+    expect(runErrorMessage("time_limit")).toMatch(/10 minute/);
+    expect(runErrorMessage(null)).toBe("The run failed.");
   });
 });

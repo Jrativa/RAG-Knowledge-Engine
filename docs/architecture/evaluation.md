@@ -34,11 +34,14 @@ results to production.
 
 Run `make integration-evaluation` to reproduce the dense and hybrid
 comparison through the API with disposable PostgreSQL and controlled
-providers. The [API walkthrough](../api/evaluations.md) runs a comparison
+providers, and `make integration-evaluation-runs` for queued runs. The [API walkthrough](../api/evaluations.md) runs a comparison
 using your own indexed knowledge base.
 
-One small comparison can run per API process for up to 120 seconds. Run
-with at most 16 combinations of cases and configurations. Retrieval-only
+One small comparison can run synchronously per API process for up to 120
+seconds, with at most 16 combinations of cases and configurations. Larger
+comparisons, up to 200 combinations and 10 minutes, go through queued
+[evaluation runs](../api/evaluations.md#queued-runs) and the evaluation
+worker. See [ADR 0021](../adr/0021-queued-evaluation-runs.md). Retrieval-only
 comparisons avoid answer generation. Long context requires at most eight
 published chunks with a combined 12,000 characters. Retrieval time includes
 query rewriting when enabled.

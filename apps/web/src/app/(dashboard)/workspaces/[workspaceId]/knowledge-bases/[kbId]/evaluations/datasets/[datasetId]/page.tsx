@@ -96,7 +96,7 @@ export default async function Dataset({
       </Card>
 
       <Card title={`Run an evaluation on version ${current.version}`}>
-        <ActionForm action={runEvaluation} submit="Run evaluation" pending="Running…" className="grid gap-4">
+        <ActionForm action={runEvaluation} submit="Run evaluation" pending="Queuing…" className="grid gap-4">
           {scope}
           <input type="hidden" name="dataset_version" value={current.version} />
           <fieldset>
@@ -120,7 +120,8 @@ export default async function Dataset({
             <Input name="top_k" type="number" required min={1} max={100} defaultValue={5} />
           </Label>
           <p className="text-xs text-zinc-500">
-            Runs synchronously, with at most 16 case executions in total, and saves a report.
+            Queues the run for the evaluation worker, which saves a report. A run allows up to 200
+            case executions and 10 minutes.
           </p>
         </ActionForm>
       </Card>

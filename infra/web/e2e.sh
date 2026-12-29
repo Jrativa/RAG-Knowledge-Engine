@@ -115,6 +115,15 @@ for role in worker beat; do
   ) >"$scratch/$role.log" 2>&1 &
   pids+=($!)
 done
+# Evaluations run as the requester through the runtime role, on their own queue.
+(
+  cd apps/backend
+  exec env "${db_env[@]}" "${shared_env[@]}" KE_DB_USER=ke_runtime \
+    KE_DB_PASSWORD="$KE_RUNTIME_PASSWORD" uv run --quiet --locked --no-env-file \
+    celery -A knowledge_engine.workers.celery_app worker -Q evaluations \
+    --loglevel=INFO --concurrency=1 --without-gossip --without-mingle --pool=solo
+) >"$scratch/evaluations.log" 2>&1 &
+pids+=($!)
 
 issuer_dir="$scratch/issuer"
 uv run --quiet --locked --no-env-file --project apps/backend \

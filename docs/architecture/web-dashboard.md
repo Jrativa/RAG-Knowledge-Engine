@@ -39,7 +39,8 @@ reindexed.
 Retrieved chunk text is untrusted document content. The search page renders
 it as plain text only, and searches are not stored. Evaluation cases are
 edited as JSON, checked by the dashboard and again by the API. Runs are
-synchronous, as in the API, so the page waits for the report. The export
+queued for the evaluation worker. The run page refreshes until the report
+is ready and opens it, or explains the failure code. The export
 link is a dashboard route that downloads the report with the user's own
 access token.
 

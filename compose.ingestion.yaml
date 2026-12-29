@@ -26,6 +26,28 @@ x-worker-environment: &worker
   KE_QUEUE_BROKER_URL: redis://:${KE_REDIS_PASSWORD:?Set KE_REDIS_PASSWORD}@redis:6379/0
   HF_HOME: /home/knowledge-engine/.cache/huggingface
 
+# The evaluation worker calls the same models as the API. Keep this list in
+# step with the API environment in compose.retrieval.yaml.
+x-model-environment: &models
+  KE_RERANKER_ENABLED: ${KE_RERANKER_ENABLED:-false}
+  KE_GENERATION_PROVIDER: ${KE_GENERATION_PROVIDER:-ollama}
+  KE_GENERATION_OLLAMA_URL: ${KE_GENERATION_OLLAMA_URL:-}
+  KE_GENERATION_OLLAMA_MODEL: ${KE_GENERATION_OLLAMA_MODEL:-}
+  KE_GENERATION_OPENAI_BASE_URL: ${KE_GENERATION_OPENAI_BASE_URL:-}
+  KE_GENERATION_OPENAI_MODEL: ${KE_GENERATION_OPENAI_MODEL:-}
+  KE_GENERATION_OPENAI_API_KEY: ${KE_GENERATION_OPENAI_API_KEY:-}
+  KE_REWRITE_PROVIDER: ${KE_REWRITE_PROVIDER:-ollama}
+  KE_REWRITE_OLLAMA_URL: ${KE_REWRITE_OLLAMA_URL:-}
+  KE_REWRITE_OLLAMA_MODEL: ${KE_REWRITE_OLLAMA_MODEL:-}
+  KE_REWRITE_OPENAI_BASE_URL: ${KE_REWRITE_OPENAI_BASE_URL:-}
+  KE_REWRITE_OPENAI_MODEL: ${KE_REWRITE_OPENAI_MODEL:-}
+  KE_REWRITE_OPENAI_API_KEY: ${KE_REWRITE_OPENAI_API_KEY:-}
+  KE_EVALUATION_PRICING_REVISION: ${KE_EVALUATION_PRICING_REVISION:-}
+  KE_EVALUATION_GENERATION_INPUT_USD_PER_MILLION: ${KE_EVALUATION_GENERATION_INPUT_USD_PER_MILLION:-}
+  KE_EVALUATION_GENERATION_OUTPUT_USD_PER_MILLION: ${KE_EVALUATION_GENERATION_OUTPUT_USD_PER_MILLION:-}
+  KE_EVALUATION_REWRITE_INPUT_USD_PER_MILLION: ${KE_EVALUATION_REWRITE_INPUT_USD_PER_MILLION:-}
+  KE_EVALUATION_REWRITE_OUTPUT_USD_PER_MILLION: ${KE_EVALUATION_REWRITE_OUTPUT_USD_PER_MILLION:-}
+
 services:
   api:
     environment:
@@ -52,6 +74,32 @@ services:
       migrate:
         condition: service_completed_successfully
       redis:
+        condition: service_started
+    volumes:
+      - embedding-model:/home/knowledge-engine/.cache/huggingface
+
+  # Runs queued evaluations as their requester, so it uses the runtime
+  # database role, not the ingestion worker role.
+  evaluation-worker:
+    image: knowledge-engine-ingestion:local
+    mem_limit: 2g
+    restart: on-failure
+    environment:
+      <<: [*embedding, *models]
+      KE_DB_HOST: db
+      KE_DB_USER: ke_runtime
+      KE_DB_PASSWORD: ${KE_RUNTIME_PASSWORD:?Set KE_RUNTIME_PASSWORD}
+      KE_QUEUE_BROKER_URL: redis://:${KE_REDIS_PASSWORD:?Set KE_REDIS_PASSWORD}@redis:6379/0
+      HF_HOME: /home/knowledge-engine/.cache/huggingface
+    command: ["celery", "-A", "knowledge_engine.workers.celery_app", "worker",
+              "-Q", "evaluations", "--loglevel=INFO", "--concurrency=1",
+              "--without-gossip", "--without-mingle"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_started
+      ingestion-worker:
         condition: service_started
     volumes:
       - embedding-model:/home/knowledge-engine/.cache/huggingface

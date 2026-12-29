@@ -44,6 +44,17 @@ export async function reports(path: Path) {
   );
 }
 
+export async function evaluationRuns(path: Path) {
+  const client = await api();
+  return collect(async (after) =>
+    expectOk(
+      await client.GET("/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}/evaluation-runs", {
+        params: { path, query: { limit: PAGE, after } },
+      }),
+    ),
+  );
+}
+
 /** Ready documents, which are the only ones a dataset can include. */
 export async function readyDocuments(path: Path) {
   const client = await api();

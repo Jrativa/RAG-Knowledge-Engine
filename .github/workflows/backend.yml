@@ -58,6 +58,8 @@ jobs:
         run: make integration-operations
       - name: Verify versioned workspace evaluation
         run: make integration-evaluation
+      - name: Verify queued evaluation runs
+        run: make integration-evaluation-runs
       - name: Stop Compose stack
         if: always() && hashFiles('.env') != ''
         run: docker compose down --volumes

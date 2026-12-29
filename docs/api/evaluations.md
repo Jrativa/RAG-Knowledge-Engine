@@ -15,7 +15,10 @@ All paths below start with `/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id
 | GET | `/evaluation-datasets` | List dataset IDs, names and latest versions. |
 | POST | `/evaluation-datasets/{dataset_id}/versions` | Publish a version using `expected_version`. |
 | GET | `/evaluation-datasets/{dataset_id}/versions/{version}` | Read one version and its digest. |
-| POST | `/evaluations` | Run and persist a comparison synchronously. |
+| POST | `/evaluations` | Run and persist a small comparison synchronously. |
+| POST | `/evaluation-runs` | Queue a comparison for the evaluation worker; returns 202. |
+| GET | `/evaluation-runs` | List queued, running and finished runs. |
+| GET | `/evaluation-runs/{run_id}` | Read a run's status, error code and `report_id`. |
 | GET | `/evaluations` | List report metadata. |
 | GET | `/evaluations/{report_id}` | Read a stored report. |
 | GET | `/evaluations/{report_id}/export` | Download the same JSON as an attachment. |
@@ -27,6 +30,37 @@ or changed corpus during execution returns 409. An oversized comparison or
 long-context input returns 422. A busy runner or expired execution deadline
 returns 503. Per-case provider failure uses a redacted error code and
 excludes the failed stage from metric means.
+
+## Queued runs
+
+`POST /evaluation-runs` takes the same body as `POST /evaluations` and
+answers `202` with a `Location` header. It checks permissions and the run
+size before queuing, and calls no model. The evaluation worker then runs it
+as the same user or service key, so access is checked again throughout: a
+member removed or a key revoked before the run finishes fails it with
+`access_revoked`. Service keys need the same scopes as a synchronous run
+until it finishes.
+
+| Status | Meaning |
+| --- | --- |
+| `queued` | Waiting for the worker, or for a retry after a transient failure. |
+| `running` | A worker holds the run's 15 minute lease. |
+| `succeeded` | `report_id` names the saved report. |
+| `failed` | `error_code` says why; see below. |
+
+| `error_code` | Retried | Meaning |
+| --- | --- | --- |
+| `invalid_evaluation` | no | For example, the corpus exceeds the long-context budget. |
+| `corpus_changed` | no | A document or the indexing profile changed; publish a new version. |
+| `access_revoked` | no | The requester lost access before the run finished. |
+| `time_limit` | no | The run exceeded 10 minutes. |
+| `evaluation_failed` | up to 3 attempts | A database or provider outage, or an unexpected error. |
+| `attempts_exhausted` | — | The worker stopped during every attempt. |
+
+A run allows up to 200 case executions, against 16 for a synchronous
+comparison. A workspace may have at most five queued or running runs;
+another returns 409. Runs need the evaluation worker from
+`compose.ingestion.yaml`; without it they stay `queued`.
 
 ## Compare dense and hybrid retrieval locally
 
@@ -78,14 +112,14 @@ request "$base/evaluations/$run_id" | jq '.report.experiments'
 request "$base/evaluations/$run_id/export" -o "evaluation-$run_id.json"
 ```
 
-A version contains 1–100 unique published documents and 1–12 uniquely
+A version contains 1–100 unique published documents and 1–50 uniquely
 named cases. Relevance uses grades 0–3, keyed by corpus document UUID.
 Reference answers and expected abstention are optional. Publish another
 version by sending a new `document_ids` and `cases` alongside the previous
 `expected_version`.
 
 A comparison takes 1–4 named configurations, with at most 16 total case
-executions. Use `kind: "generation"` to run the same retrieval
+executions when synchronous or 200 as a queued run. Use `kind: "generation"` to run the same retrieval
 configuration and score generation, or `kind: "long_context"` with just a
 name to send the entire corpus through the same generator without retrieval.
 Long context requires at most eight published chunks and 12,000 characters

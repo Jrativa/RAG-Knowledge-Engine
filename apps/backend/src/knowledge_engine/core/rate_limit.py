@@ -30,6 +30,7 @@ MODEL_OPERATIONS = frozenset(
         "retrieve",
         "generate_answer",
         "run_evaluation",
+        "create_evaluation_run",
         "upload_document",
         "reindex_document",
     }

@@ -78,9 +78,12 @@ test("retrieval comparison and evaluations", async ({ browser }) => {
   await expect(owner.getByRole("heading", { name: "Version 1", exact: true })).toBeVisible();
   const datasetUrl = owner.url();
 
-  // Dense and hybrid are preselected; run them and read the report.
+  // Dense and hybrid are preselected. The run is queued for the evaluation
+  // worker, and its page opens the report once it succeeds.
   await owner.getByRole("button", { name: "Run evaluation" }).click();
+  await expect(owner).toHaveURL(/\/evaluations\/(runs|reports)\/[0-9a-f-]{36}$/);
   await expect(owner.getByRole("heading", { name: "Comparison" })).toBeVisible({ timeout: 60_000 });
+  await expect(owner).toHaveURL(/\/evaluations\/reports\/[0-9a-f-]{36}$/);
   const reportUrl = owner.url();
   const comparison = owner.getByRole("table").first();
   await expect(comparison.getByRole("columnheader", { name: "recall_at_k" })).toBeVisible();

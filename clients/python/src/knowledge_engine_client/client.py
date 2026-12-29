@@ -13,6 +13,7 @@ from knowledge_engine_client.types import (
     CreateServiceAccount,
     Document,
     DocumentPage,
+    EvaluationRun,
     GeneratedAnswer,
     HumanProfile,
     IndexingSettings,
@@ -38,6 +39,7 @@ Identifier = UUID | str
 
 _LOOPBACK = {"127.0.0.1", "::1", "localhost"}
 _TERMINAL_JOB_STATES = {"succeeded", "failed", "cancelled"}
+_TERMINAL_RUN_STATES = {"succeeded", "failed"}
 _KB = "/v1/workspaces/{workspace_id}/knowledge-bases/{kb_id}"
 _ADMIN = "/v1/admin/provisioned-workspaces/{external_ref}"
 
@@ -60,6 +62,8 @@ ROUTES: dict[str, tuple[str, str]] = {
     "generate_answer": ("POST", f"{_KB}/generate"),
     "run_evaluation": ("POST", f"{_KB}/evaluations"),
     "get_evaluation_report": ("GET", f"{_KB}/evaluations/{{report_id}}"),
+    "create_evaluation_run": ("POST", f"{_KB}/evaluation-runs"),
+    "get_evaluation_run": ("GET", f"{_KB}/evaluation-runs/{{run_id}}"),
     "put_provisioned_workspace": ("PUT", _ADMIN),
     "issue_bootstrap_key": ("POST", f"{_ADMIN}/bootstrap-keys"),
     "revoke_bootstrap_key": ("DELETE", f"{_ADMIN}/bootstrap-keys/{{key_id}}"),
@@ -471,6 +475,63 @@ class KnowledgeEngine:
                 },
             ),
         )
+
+    def create_evaluation_run(
+        self,
+        workspace_id: Identifier,
+        kb_id: Identifier,
+        dataset_id: Identifier,
+        dataset_version: int,
+        configurations: list[dict[str, Any]],
+    ) -> EvaluationRun:
+        """Queue an evaluation for the worker. It runs as this credential, so
+        the key must keep its scopes until the run finishes."""
+        return cast(
+            EvaluationRun,
+            self._session.call(
+                "create_evaluation_run",
+                self._kb(workspace_id, kb_id),
+                json={
+                    "dataset_id": _uuid(dataset_id),
+                    "dataset_version": dataset_version,
+                    "configurations": configurations,
+                },
+            ),
+        )
+
+    def get_evaluation_run(
+        self, workspace_id: Identifier, kb_id: Identifier, run_id: Identifier
+    ) -> EvaluationRun:
+        return cast(
+            EvaluationRun,
+            self._session.call(
+                "get_evaluation_run",
+                {**self._kb(workspace_id, kb_id), "run_id": _uuid(run_id)},
+            ),
+        )
+
+    def wait_for_evaluation_run(
+        self,
+        workspace_id: Identifier,
+        kb_id: Identifier,
+        run_id: Identifier,
+        *,
+        timeout: float = 900.0,
+        interval: float = 2.0,
+    ) -> EvaluationRun:
+        """Poll a run until it succeeds or fails.
+
+        Returns the final run; on success, fetch report_id with
+        get_evaluation_report. Raises TimeoutError if it is still pending.
+        """
+        deadline = time.monotonic() + timeout
+        while True:
+            run = self.get_evaluation_run(workspace_id, kb_id, run_id)
+            if run["status"] in _TERMINAL_RUN_STATES:
+                return run
+            if time.monotonic() + interval > deadline:
+                raise TimeoutError("Evaluation run is still pending")
+            time.sleep(interval)
 
     def get_evaluation_report(
         self, workspace_id: Identifier, kb_id: Identifier, report_id: Identifier
