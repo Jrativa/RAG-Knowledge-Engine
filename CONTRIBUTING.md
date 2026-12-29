@@ -80,3 +80,9 @@ Run `make integration-isolation` for the Phase 1.6 combined tenant matrix.
 It verifies the three principal families, effective PostgreSQL privileges,
 cross-tenant constraints, and pooled connection cleanup at migration head.
 See the [tenant isolation guide](docs/security/tenant-isolation.md).
+
+## Releases
+
+Record user-visible changes under `## [Unreleased]` in
+[CHANGELOG.md](CHANGELOG.md) in the same pull request. Maintainers cut
+releases as described in [docs/releasing.md](docs/releasing.md).

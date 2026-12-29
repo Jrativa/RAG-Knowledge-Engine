@@ -1,6 +1,6 @@
 [project]
 name = "knowledge-engine"
-version = "0.0.1"
+version = "0.1.0"
 description = "Self-hosted, API-first knowledge infrastructure"
 requires-python = ">=3.12,<3.13"
 dependencies = [

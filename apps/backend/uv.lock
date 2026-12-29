@@ -541,7 +541,7 @@ wheels = [
 
 [[package]]
 name = "knowledge-engine"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -607,7 +607,7 @@ embeddings = [
 
 [[package]]
 name = "knowledge-engine-client"
-version = "0.0.1"
+version = "0.1.0"
 source = { editable = "../../clients/python" }
 dependencies = [
     { name = "httpx" },

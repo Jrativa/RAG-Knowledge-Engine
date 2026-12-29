@@ -105,6 +105,10 @@ including the [SaaS onboarding example](examples/saas_onboarding.py):
 make production-smoke
 ```
 
+Released images are published to `ghcr.io/jrativa/` with SBOM and signed
+provenance, and the client to PyPI as `knowledge-engine-client`. See the
+[changelog](CHANGELOG.md) and [how releases are made](docs/releasing.md).
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

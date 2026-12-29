@@ -3,7 +3,7 @@
   "info": {
     "title": "Knowledge Engine",
     "description": "Multi-tenant knowledge and retrieval API. Paths under /v1 follow the compatibility policy in docs/api/versioning.md.",
-    "version": "0.0.1"
+    "version": "0.1.0"
   },
   "paths": {
     "/v1/me": {

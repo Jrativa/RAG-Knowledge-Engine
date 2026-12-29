@@ -41,8 +41,21 @@ for your corpus.
 | `knowledge-engine-web:<version>` | The dashboard |
 
 Set `KE_BACKEND_IMAGE`, and optionally `KE_API_IMAGE` and `KE_WORKER_IMAGE`
-to run the `-models` variant only where models load. Pin images by digest
+to run the `-models` variant only where models load. Images are published
+for `linux/amd64` and `linux/arm64` under `ghcr.io/jrativa/`, tagged with
+the full version (`0.1.0`) and the minor series (`0.1`). Pin images by digest
 (`image@sha256:...`) in production, so a moved tag cannot change what runs.
+
+Each published image carries an SBOM and signed build provenance. Before
+deploying a digest, check that it was built from this repository's release
+workflow:
+
+```sh
+gh attestation verify oci://ghcr.io/jrativa/knowledge-engine-backend:0.1.0 \
+  --owner jrativa
+docker buildx imagetools inspect ghcr.io/jrativa/knowledge-engine-backend:0.1.0 \
+  --format '{{ json .SBOM }}' > sbom.json
+```
 To build from source instead:
 
 ```sh
@@ -56,7 +69,7 @@ docker build --tag knowledge-engine-web:local apps/web
 
 ```sh
 bash infra/production/generate-env.sh deploy.env \
-  KE_BACKEND_IMAGE=ghcr.io/OWNER/knowledge-engine-backend:0.1.0
+  KE_BACKEND_IMAGE=ghcr.io/jrativa/knowledge-engine-backend:0.1.0
 ```
 
 The generator copies [`deploy.env.example`](../deploy.env.example), fills

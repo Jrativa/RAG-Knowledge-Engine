@@ -16,9 +16,9 @@ downloads the pinned embedding model (about 90 MB) from Hugging Face.
 
 ## 1. Start the stack
 
-Build the backend image with the local models. Once releases are
-published, you can use `ghcr.io/OWNER/knowledge-engine-backend:<version>-models`
-instead.
+Build the backend image with the local models, or skip the build and use
+the published `ghcr.io/jrativa/knowledge-engine-backend:0.1.0-models` as
+`KE_BACKEND_IMAGE` below.
 
 ```sh
 docker build --build-arg UV_SYNC_GROUP=--group=embeddings \

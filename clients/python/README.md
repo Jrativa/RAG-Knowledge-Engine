@@ -6,21 +6,23 @@ runtime dependency is httpx, and it requires Python 3.11 or later.
 It covers the operations an integration needs: knowledge bases, document
 ingestion, retrieval, generation, evaluations, and workspace provisioning.
 For other operations, such as members and service account management, use
-the HTTP API described in [docs/api](../../docs/api/versioning.md).
+the HTTP API described in [docs/api](https://github.com/Jrativa/RAG-Knowledge-Engine/blob/main/docs/api/versioning.md).
 
 ## Install
 
-The package is not yet published to a package index. Install it from a
-checkout:
-
 ```sh
-uv pip install ./clients/python
+pip install knowledge-engine-client
 ```
+
+The client's version matches the server release it was tested against, and
+it works with any server that serves the same `/v1` contract. To use an
+unreleased version, install it from a checkout with
+`uv pip install ./clients/python`.
 
 ## Use a service key
 
 Create a service account and key as described in the
-[service accounts API](../../docs/api/service-accounts.md). Give the key only
+[service accounts API](https://github.com/Jrativa/RAG-Knowledge-Engine/blob/main/docs/api/service-accounts.md). Give the key only
 the scopes it needs. The example below needs `knowledge_bases:read`,
 `retrieval:query`, `documents:read`, and `documents:write`.
 
@@ -99,8 +101,8 @@ with ProvisioningClient(
     store_secret(issued["api_key"])  # Returned only once.
 ```
 
-See the [provisioning API](../../docs/api/provisioning.md), and
-[`examples/saas_onboarding.py`](../../examples/saas_onboarding.py) for a
+See the [provisioning API](https://github.com/Jrativa/RAG-Knowledge-Engine/blob/main/docs/api/provisioning.md), and
+[`examples/saas_onboarding.py`](https://github.com/Jrativa/RAG-Knowledge-Engine/blob/main/examples/saas_onboarding.py) for a
 complete tenant onboarding: a short-lived key with `knowledge_bases:write`
 and `documents:write` creates the knowledge base and ingests documents, and
 a query-only key serves the backend's requests.

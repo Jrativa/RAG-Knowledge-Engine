@@ -1,0 +1,218 @@
+name: Release
+
+# Pushing a vMAJOR.MINOR.PATCH tag publishes that version: the backend
+# images (plain and -models) and the dashboard image to GHCR with SBOM and
+# provenance attestations, the Python client to PyPI through trusted
+# publishing, and a GitHub release with the changelog section.
+# See docs/releasing.md.
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.11.16"
+          cache-dependency-glob: apps/backend/uv.lock
+      - name: Check that every artifact carries the tagged version
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          bash infra/release/check-version.sh "$version"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+      - name: Check backend and client
+        run: make check
+
+  smoke:
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        variant: [plain, models]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.11.16"
+          cache-dependency-glob: apps/backend/uv.lock
+      - name: Build the images
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          group=""
+          if [[ "$VARIANT" == models ]]; then group=--group=embeddings; fi
+          docker build --build-arg "UV_SYNC_GROUP=$group" \
+            --tag knowledge-engine-backend:smoke apps/backend
+          docker build --tag knowledge-engine-web:smoke apps/web
+      - name: Run the production smoke test
+        run: make production-smoke
+        env:
+          KE_SMOKE_SKIP_BUILD: "1"
+
+  images:
+    needs: [verify, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - image: knowledge-engine-backend
+            context: apps/backend
+            suffix: ""
+            sync-group: ""
+          - image: knowledge-engine-backend
+            context: apps/backend
+            suffix: -models
+            sync-group: --group=embeddings
+          - image: knowledge-engine-web
+            context: apps/web
+            suffix: ""
+            sync-group: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Name the image
+        id: name
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: printf 'name=ghcr.io/%s/%s\n' "${GITHUB_REPOSITORY_OWNER,,}" "$IMAGE" >> "$GITHUB_OUTPUT"
+      - uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        id: meta
+        with:
+          images: ${{ steps.name.outputs.name }}
+          flavor: |
+            latest=false
+            suffix=${{ matrix.suffix }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: build
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            UV_SYNC_GROUP=${{ matrix.sync-group }}
+            VERSION=${{ needs.verify.outputs.version }}
+            REVISION=${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ${{ steps.name.outputs.name }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
+
+  client-build:
+    needs: [verify, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.11.16"
+          cache-dependency-glob: clients/python/uv.lock
+      - name: Build the sdist and wheel
+        working-directory: clients/python
+        run: |
+          uv build --out-dir dist
+          uv run --isolated --no-project --with dist/*.whl \
+            python -c "import knowledge_engine_client"
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: clients/python/dist/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: python-client
+          path: clients/python/dist/
+          if-no-files-found: error
+
+  # Publishes only after every image is pushed, so a release is either
+  # complete or has no client on PyPI.
+  pypi:
+    needs: [client-build, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/knowledge-engine-client/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-client
+          path: dist
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.11.16"
+          enable-cache: false
+      - name: Publish to PyPI with trusted publishing
+        run: uv publish --trusted-publishing always dist/*
+
+  github-release:
+    needs: [verify, pypi]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: python-client
+          path: dist
+      - name: Create the release from the changelog
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          bash infra/release/notes.sh "$VERSION" > notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Knowledge Engine $VERSION" --notes-file notes.md dist/*

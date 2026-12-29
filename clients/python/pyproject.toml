@@ -1,12 +1,29 @@
 [project]
 name = "knowledge-engine-client"
-version = "0.0.1"
+version = "0.1.0"
 description = "Python client for the Knowledge Engine v1 API"
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"
+keywords = ["rag", "retrieval", "knowledge-base", "api-client"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
+]
 # A library accepts a compatible range; uv.lock pins what CI tests against.
 dependencies = ["httpx>=0.28,<1"]
+
+[project.urls]
+Homepage = "https://github.com/Jrativa/RAG-Knowledge-Engine"
+Documentation = "https://github.com/Jrativa/RAG-Knowledge-Engine/tree/main/docs"
+Changelog = "https://github.com/Jrativa/RAG-Knowledge-Engine/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Jrativa/RAG-Knowledge-Engine/issues"
 
 [dependency-groups]
 dev = [

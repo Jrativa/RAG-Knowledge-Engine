@@ -21,6 +21,13 @@ jobs:
           cache-dependency-glob: apps/backend/uv.lock
       - name: Check backend
         run: make check
+      - name: Test the client on every supported Python version
+        working-directory: clients/python
+        run: |
+          for python in 3.11 3.12 3.13; do
+            uv run --isolated --python "$python" --with pytest==9.2.0 --with . \
+              pytest -q -p no:cacheprovider
+          done
       - name: Build and start Compose stack
         run: |
           for name in KE_BOOTSTRAP_PASSWORD KE_MIGRATION_PASSWORD KE_RUNTIME_PASSWORD; do

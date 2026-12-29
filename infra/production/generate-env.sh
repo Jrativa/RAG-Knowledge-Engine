@@ -4,7 +4,7 @@
 # or add settings. Refuses to replace an existing file.
 #
 #   bash infra/production/generate-env.sh deploy.env \
-#     KE_BACKEND_IMAGE=ghcr.io/OWNER/knowledge-engine-backend:0.1.0-models
+#     KE_BACKEND_IMAGE=ghcr.io/jrativa/knowledge-engine-backend:0.1.0-models
 set -euo pipefail
 
 target="${1:?Usage: generate-env.sh FILE [KEY=value ...]}"
