@@ -89,7 +89,12 @@ Dense ranking remains the default.
 
 ## Compare dense and hybrid search
 
-`dense` uses the pinned encoder and exact cosine distance. `lexical` uses
+`dense` uses the knowledge base's embedding model and cosine distance. For
+384, 768, 1,024, and 1,536 dimensions it searches an HNSW index, which is
+approximate, and other widths use exact search. See the
+[HNSW decision](../adr/0019-hnsw-dense-search.md) for recall and latency
+measurements and tuning. `make integration-hnsw` checks index use, recall,
+filters, and tenant isolation. `lexical` uses
 PostgreSQL full-text search with `simple` tokenization and cover-density
 ranking (`ts_rank_cd`). Plain-text query terms are combined with AND. Lexical
 search runs without embedding model dependencies. `hybrid` reads both legs
@@ -101,9 +106,11 @@ the lexical leg. Optional cross-encoder reranking runs after fusion.
 
 Both legs enforce workspace membership, metadata filters, deletion state,
 and the current successful ingestion generation. Migration 0010 creates
-the full-text index over existing content, and PostgreSQL maintains it when
-chunks change. The transactional index build can block ingestion writes.
-Schedule a maintenance window for large databases.
+the full-text index over existing content, and migration 0016 creates the
+HNSW indexes. PostgreSQL maintains both when chunks change. The
+transactional index builds can block ingestion writes. Schedule a
+maintenance window for large databases, or build the indexes concurrently
+first as the HNSW decision describes.
 
 Set `KE_REWRITE_OLLAMA_URL` and `KE_REWRITE_OLLAMA_MODEL` to enable the
 optional question rewriter, or set `KE_REWRITE_PROVIDER=openai_compatible`

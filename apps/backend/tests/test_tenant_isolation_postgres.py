@@ -721,10 +721,14 @@ def test_effective_runtime_privileges_and_function_boundary(
         assert sorted(row.proname for row in functions if row.prosecdef) == sorted(
             _SCOPE_FUNCTIONS | _INGESTION_INTERNAL_FUNCTIONS
         )
+        pinned = ["search_path=pg_catalog, pg_temp"]
+        # Approximate search also scopes its HNSW settings to the call.
+        hnsw = ["hnsw.ef_search=200", "hnsw.iterative_scan=relaxed_order"]
         for row in functions:
+            expected = pinned + hnsw if row.proname == "dense_search" else pinned
             assert (row.owner, row.proconfig, row.public) == (
                 "ke_migrate",
-                ["search_path=pg_catalog, pg_temp"],
+                expected,
                 False,
             ), row.proname
 

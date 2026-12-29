@@ -33,3 +33,5 @@ Exact search keeps model compatibility and isolation straightforward.
 The operator can measure candidate quality and latency with the fixed local
 comparison. Approximate vector indexes, lexical search, query expansion,
 and evaluation infrastructure remain future phases.
+[ADR 0019](0019-hnsw-dense-search.md) later adds approximate HNSW search for
+common embedding widths.

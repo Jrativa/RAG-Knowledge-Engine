@@ -10,8 +10,10 @@ environment_file="$scratch/compose.env"
 touch "$environment_file"
 
 marker="${1:-identity_integration}"
+shift || true
 uv_options=()
-pytest_options=()
+# Extra arguments go to pytest, for example a single test file.
+pytest_options=("$@")
 if [[ "$marker" == retrieval_benchmark ]]; then
   uv_options+=(--group embeddings)
   pytest_options+=(-s)
@@ -52,6 +54,13 @@ published_address="$("${compose[@]}" port db 5432)"
 if [[ "$marker" == ingestion_integration ]]; then
   s3_address="$("${compose[@]}" port seaweedfs 8333)"
   redis_address="$("${compose[@]}" port redis 6379)"
+  # The SeaweedFS healthcheck covers its master only. Any HTTP answer, even
+  # 403, means the S3 gateway is listening.
+  for attempt in $(seq 1 60); do
+    curl --silent --output /dev/null "http://$s3_address/" && break
+    [[ "$attempt" == 60 ]] && { echo "Object storage did not become ready" >&2; exit 1; }
+    sleep 1
+  done
   export KE_S3_ENDPOINT="http://$s3_address" KE_S3_BUCKET=knowledge-engine-test
   export KE_QUEUE_BROKER_URL="redis://:$KE_REDIS_PASSWORD@$redis_address/0"
 fi
