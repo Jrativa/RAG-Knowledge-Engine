@@ -85,7 +85,8 @@ provider-independent.
 ## Development workflow
 
 Before implementation:
-1. Read AGENTS.md and relevant architecture documents.
+1. Read AGENTS.md, STATUS.md (current state and next
+   steps), and relevant architecture documents.
 2. Inspect existing code.
 3. Produce a concise implementation plan.
 4. Identify dependencies, risks and acceptance criteria.
