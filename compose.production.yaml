@@ -1,0 +1,235 @@
+# Single-host production deployment from published images.
+#
+#   cp deploy.env.example deploy.env   # then fill in every value
+#   docker compose -f compose.production.yaml --env-file deploy.env up -d --wait
+#
+# Add -f compose.production.web.yaml for the dashboard. The
+# "bundled-storage" profile adds SeaweedFS for hosts without S3-compatible
+# storage. Ports bind to 127.0.0.1: put a TLS reverse proxy in front.
+
+name: knowledge-engine
+
+x-hardened: &hardened
+  restart: unless-stopped
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging:
+    driver: json-file
+    options: {max-size: 20m, max-file: "5"}
+
+x-storage-environment: &storage
+  KE_S3_ENDPOINT: ${KE_S3_ENDPOINT:-}
+  KE_S3_BUCKET: ${KE_S3_BUCKET:?Set KE_S3_BUCKET}
+  KE_S3_REGION: ${KE_S3_REGION:-us-east-1}
+  KE_S3_ACCESS_KEY: ${KE_S3_ACCESS_KEY:?Set KE_S3_ACCESS_KEY}
+  KE_S3_SECRET_KEY: ${KE_S3_SECRET_KEY:?Set KE_S3_SECRET_KEY}
+
+# The API and the workers must agree on the remote embedding model identity.
+x-embedding-environment: &embedding
+  KE_EMBEDDING_PROVIDER: ${KE_EMBEDDING_PROVIDER:-none}
+  KE_EMBEDDING_OLLAMA_URL: ${KE_EMBEDDING_OLLAMA_URL:-}
+  KE_EMBEDDING_OLLAMA_MODEL: ${KE_EMBEDDING_OLLAMA_MODEL:-}
+  KE_EMBEDDING_OPENAI_BASE_URL: ${KE_EMBEDDING_OPENAI_BASE_URL:-}
+  KE_EMBEDDING_OPENAI_MODEL: ${KE_EMBEDDING_OPENAI_MODEL:-}
+  KE_EMBEDDING_OPENAI_API_KEY: ${KE_EMBEDDING_OPENAI_API_KEY:-}
+  KE_EMBEDDING_REVISION: ${KE_EMBEDDING_REVISION:-}
+  KE_EMBEDDING_DIMENSIONS: ${KE_EMBEDDING_DIMENSIONS:-0}
+  KE_EMBEDDING_MAX_INPUT_TOKENS: ${KE_EMBEDDING_MAX_INPUT_TOKENS:-512}
+  KE_EMBEDDING_BATCH_SIZE: ${KE_EMBEDDING_BATCH_SIZE:-16}
+
+# Retrieval, generation, and evaluation pricing, for the API and the
+# evaluation worker.
+x-model-environment: &models
+  KE_RERANKER_ENABLED: ${KE_RERANKER_ENABLED:-false}
+  KE_GENERATION_PROVIDER: ${KE_GENERATION_PROVIDER:-ollama}
+  KE_GENERATION_OLLAMA_URL: ${KE_GENERATION_OLLAMA_URL:-}
+  KE_GENERATION_OLLAMA_MODEL: ${KE_GENERATION_OLLAMA_MODEL:-}
+  KE_GENERATION_OPENAI_BASE_URL: ${KE_GENERATION_OPENAI_BASE_URL:-}
+  KE_GENERATION_OPENAI_MODEL: ${KE_GENERATION_OPENAI_MODEL:-}
+  KE_GENERATION_OPENAI_API_KEY: ${KE_GENERATION_OPENAI_API_KEY:-}
+  KE_REWRITE_PROVIDER: ${KE_REWRITE_PROVIDER:-ollama}
+  KE_REWRITE_OLLAMA_URL: ${KE_REWRITE_OLLAMA_URL:-}
+  KE_REWRITE_OLLAMA_MODEL: ${KE_REWRITE_OLLAMA_MODEL:-}
+  KE_REWRITE_OPENAI_BASE_URL: ${KE_REWRITE_OPENAI_BASE_URL:-}
+  KE_REWRITE_OPENAI_MODEL: ${KE_REWRITE_OPENAI_MODEL:-}
+  KE_REWRITE_OPENAI_API_KEY: ${KE_REWRITE_OPENAI_API_KEY:-}
+  KE_EVALUATION_PRICING_REVISION: ${KE_EVALUATION_PRICING_REVISION:-}
+  KE_EVALUATION_GENERATION_INPUT_USD_PER_MILLION: ${KE_EVALUATION_GENERATION_INPUT_USD_PER_MILLION:-}
+  KE_EVALUATION_GENERATION_OUTPUT_USD_PER_MILLION: ${KE_EVALUATION_GENERATION_OUTPUT_USD_PER_MILLION:-}
+  KE_EVALUATION_REWRITE_INPUT_USD_PER_MILLION: ${KE_EVALUATION_REWRITE_INPUT_USD_PER_MILLION:-}
+  KE_EVALUATION_REWRITE_OUTPUT_USD_PER_MILLION: ${KE_EVALUATION_REWRITE_OUTPUT_USD_PER_MILLION:-}
+
+x-queue-environment: &queue
+  KE_QUEUE_BROKER_URL: redis://:${KE_REDIS_PASSWORD:?Set KE_REDIS_PASSWORD}@redis:6379/0
+  KE_LOG_LEVEL: ${KE_LOG_LEVEL:-INFO}
+  KE_DB_HOST: db
+
+services:
+  db:
+    image: pgvector/pgvector:0.8.7-pg17-bookworm@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
+    restart: unless-stopped
+    shm_size: 256m
+    environment:
+      POSTGRES_DB: knowledge_engine
+      POSTGRES_USER: ke_bootstrap
+      POSTGRES_PASSWORD: ${KE_BOOTSTRAP_PASSWORD:?Set KE_BOOTSTRAP_PASSWORD}
+      KE_MIGRATION_PASSWORD: ${KE_MIGRATION_PASSWORD:?Set KE_MIGRATION_PASSWORD}
+      KE_RUNTIME_PASSWORD: ${KE_RUNTIME_PASSWORD:?Set KE_RUNTIME_PASSWORD}
+      KE_INGESTION_WORKER_PASSWORD: ${KE_INGESTION_WORKER_PASSWORD:?Set KE_INGESTION_WORKER_PASSWORD}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./infra/postgres/10-bootstrap.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ke_bootstrap", "-d", "knowledge_engine"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    logging:
+      driver: json-file
+      options: {max-size: 20m, max-file: "5"}
+
+  redis:
+    image: redis:7.4.7-bookworm@sha256:976ab0f0939b78c06d802bcd3bea44c5142ea9a756a57b861e08819817f768c8
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${KE_REDIS_PASSWORD:?Set KE_REDIS_PASSWORD}",
+              "--appendonly", "yes", "--save", ""]
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$KE_REDIS_PASSWORD\" redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    environment:
+      KE_REDIS_PASSWORD: ${KE_REDIS_PASSWORD:?Set KE_REDIS_PASSWORD}
+    logging:
+      driver: json-file
+      options: {max-size: 20m, max-file: "5"}
+
+  migrate:
+    <<: *hardened
+    image: ${KE_BACKEND_IMAGE:?Set KE_BACKEND_IMAGE}
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      KE_DB_HOST: db
+      KE_DB_USER: ke_migrate
+      KE_DB_PASSWORD: ${KE_MIGRATION_PASSWORD:?Set KE_MIGRATION_PASSWORD}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    <<: *hardened
+    image: ${KE_API_IMAGE:-${KE_BACKEND_IMAGE:?Set KE_BACKEND_IMAGE}}
+    environment:
+      <<: [*storage, *embedding, *models]
+      KE_DB_HOST: db
+      KE_DB_PASSWORD: ${KE_RUNTIME_PASSWORD:?Set KE_RUNTIME_PASSWORD}
+      KE_LOG_LEVEL: ${KE_LOG_LEVEL:-INFO}
+      KE_AUTH_ISSUER: ${KE_AUTH_ISSUER:-}
+      KE_AUTH_AUDIENCE: ${KE_AUTH_AUDIENCE:-}
+      KE_AUTH_JWKS_URL: ${KE_AUTH_JWKS_URL:-}
+      KE_AUTH_JWKS_CA_FILE: ${KE_AUTH_JWKS_CA_FILE:-}
+      KE_AUTH_ALLOW_JIT: ${KE_AUTH_ALLOW_JIT:-false}
+      KE_RATE_LIMIT_ENABLED: ${KE_RATE_LIMIT_ENABLED:-true}
+      KE_RATE_LIMIT_REQUESTS_PER_MINUTE: ${KE_RATE_LIMIT_REQUESTS_PER_MINUTE:-600}
+      KE_RATE_LIMIT_MODEL_REQUESTS_PER_MINUTE: ${KE_RATE_LIMIT_MODEL_REQUESTS_PER_MINUTE:-60}
+      # Database 1, apart from the Celery queue in database 0.
+      KE_RATE_LIMIT_REDIS_URL: redis://:${KE_REDIS_PASSWORD:?Set KE_REDIS_PASSWORD}@redis:6379/1
+      KE_METRICS_TOKEN: ${KE_METRICS_TOKEN:-}
+    volumes:
+      - model-cache:/home/knowledge-engine/.cache/huggingface
+    ports:
+      - "127.0.0.1:${KE_API_HOST_PORT:-8000}:8000"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          from urllib.request import urlopen;
+          urlopen('http://127.0.0.1:8000/health/ready', timeout=6).close()
+      interval: 10s
+      timeout: 7s
+      retries: 12
+      start_period: 20s
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  ingestion-worker:
+    <<: *hardened
+    image: ${KE_WORKER_IMAGE:-${KE_BACKEND_IMAGE:?Set KE_BACKEND_IMAGE}}
+    command: ["celery", "-A", "knowledge_engine.workers.celery_app", "worker",
+              "--loglevel=INFO", "--concurrency=${KE_INGESTION_CONCURRENCY:-1}",
+              "--without-gossip", "--without-mingle"]
+    environment:
+      <<: [*storage, *embedding, *queue]
+      KE_DB_USER: ke_ingestion_worker
+      KE_DB_PASSWORD: ${KE_INGESTION_WORKER_PASSWORD:?Set KE_INGESTION_WORKER_PASSWORD}
+    volumes:
+      - model-cache:/home/knowledge-engine/.cache/huggingface
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Runs queued evaluations as their requester through the runtime role.
+  evaluation-worker:
+    <<: *hardened
+    image: ${KE_WORKER_IMAGE:-${KE_BACKEND_IMAGE:?Set KE_BACKEND_IMAGE}}
+    command: ["celery", "-A", "knowledge_engine.workers.celery_app", "worker",
+              "-Q", "evaluations", "--loglevel=INFO", "--concurrency=1",
+              "--without-gossip", "--without-mingle"]
+    environment:
+      <<: [*embedding, *models, *queue]
+      KE_DB_USER: ke_runtime
+      KE_DB_PASSWORD: ${KE_RUNTIME_PASSWORD:?Set KE_RUNTIME_PASSWORD}
+    volumes:
+      - model-cache:/home/knowledge-engine/.cache/huggingface
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+
+  # Publishes the ingestion outbox and due evaluation runs. Run exactly one.
+  scheduler:
+    <<: *hardened
+    image: ${KE_BACKEND_IMAGE:?Set KE_BACKEND_IMAGE}
+    command: ["celery", "-A", "knowledge_engine.workers.celery_app", "beat",
+              "--loglevel=INFO", "--schedule=/tmp/celerybeat-schedule"]
+    environment:
+      <<: *queue
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  seaweedfs:
+    profiles: [bundled-storage]
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    restart: unless-stopped
+    environment:
+      AWS_ACCESS_KEY_ID: ${KE_S3_ACCESS_KEY:?Set KE_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${KE_S3_SECRET_KEY:?Set KE_S3_SECRET_KEY}
+      S3_BUCKET: ${KE_S3_BUCKET:?Set KE_S3_BUCKET}
+    command: ["mini", "-dir=/data", "-ip.bind=0.0.0.0",
+              "-admin.allowInsecureBind=false", "-webdav.allowInsecureBind=false"]
+    volumes:
+      - object-data:/data
+    logging:
+      driver: json-file
+      options: {max-size: 20m, max-file: "5"}
+
+volumes:
+  postgres-data:
+  redis-data:
+  model-cache:
+  object-data:

@@ -1,0 +1,61 @@
+# Test fixtures for infra/production/smoke.sh, layered over
+# compose.production.yaml and compose.production.web.yaml (paths are relative
+# to the repository root). Never deploy it:
+# the issuer signs in anyone who can reach it.
+
+volumes:
+  issuer-data:
+
+services:
+  issuer:
+    image: ${KE_BACKEND_IMAGE:?Set KE_BACKEND_IMAGE}
+    user: "0"
+    volumes:
+      - ./examples/local_issuer.py:/opt/issuer/local_issuer.py:ro
+      - issuer-data:/issuer
+    command:
+      - sh
+      - -c
+      - >-
+        python /opt/issuer/local_issuer.py init /issuer/state --hostname issuer &&
+        chmod 755 /issuer/state && chmod 644 /issuer/state/ca.pem &&
+        exec python /opt/issuer/local_issuer.py serve /issuer/state
+        --hostname issuer --port 9443
+        --redirect-uri http://127.0.0.1:3000/auth/callback
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import ssl, urllib.request;
+          urllib.request.urlopen('https://issuer:9443/.well-known/openid-configuration',
+          context=ssl.create_default_context(cafile='/issuer/state/ca.pem'), timeout=3)
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  stub-embeddings:
+    image: ${KE_BACKEND_IMAGE:?Set KE_BACKEND_IMAGE}
+    volumes:
+      - ./infra/web/stub_embeddings.py:/opt/stub/stub_embeddings.py:ro
+    command: ["python", "/opt/stub/stub_embeddings.py", "8080", "0.0.0.0"]
+
+  api:
+    environment:
+      KE_AUTH_ISSUER: https://issuer:9443
+      KE_AUTH_AUDIENCE: knowledge-engine-local-api
+      KE_AUTH_JWKS_URL: https://issuer:9443/.well-known/jwks.json
+      KE_AUTH_JWKS_CA_FILE: /issuer/state/ca.pem
+      KE_AUTH_ALLOW_JIT: "true"
+    volumes:
+      - issuer-data:/issuer:ro
+    depends_on:
+      issuer:
+        condition: service_healthy
+
+  web:
+    environment:
+      NODE_EXTRA_CA_CERTS: /issuer/state/ca.pem
+    volumes:
+      - issuer-data:/issuer:ro

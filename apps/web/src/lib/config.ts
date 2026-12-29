@@ -36,16 +36,26 @@ function optional(env: Environment, name: string): string | null {
   return env[name]?.trim() || null;
 }
 
-/** Parse a URL that must use HTTPS, except on a loopback host. */
-export function secureUrl(value: string, name: string): URL {
+function flag(env: Environment, name: string): boolean {
+  const value = optional(env, name);
+  if (value === null || value === "false") return false;
+  if (value === "true") return true;
+  throw new ConfigError(`${name} must be true or false`);
+}
+
+/**
+ * Parse a URL that must use HTTPS, except on a loopback host or when the
+ * operator allows HTTP for a private network such as a Compose network.
+ */
+export function secureUrl(value: string, name: string, allowHttp = false): URL {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
     throw new ConfigError(`${name} must be an absolute URL`);
   }
-  const loopbackHttp = url.protocol === "http:" && LOOPBACK.has(url.hostname);
-  if (!(url.protocol === "https:" || loopbackHttp)) {
+  const http = url.protocol === "http:" && (allowHttp || LOOPBACK.has(url.hostname));
+  if (!(url.protocol === "https:" || http)) {
     throw new ConfigError(`${name} must use HTTPS unless it is a loopback URL`);
   }
   if (url.username || url.password || url.search || url.hash) {
@@ -55,7 +65,12 @@ export function secureUrl(value: string, name: string): URL {
 }
 
 export function parseConfig(env: Environment): WebConfig {
-  const apiUrl = secureUrl(required(env, "KE_WEB_API_URL"), "KE_WEB_API_URL");
+  // Access tokens travel to the API, so plain HTTP needs an explicit opt-in.
+  const apiUrl = secureUrl(
+    required(env, "KE_WEB_API_URL"),
+    "KE_WEB_API_URL",
+    flag(env, "KE_WEB_API_ALLOW_HTTP"),
+  );
   const publicUrl = secureUrl(
     required(env, "KE_WEB_PUBLIC_URL"),
     "KE_WEB_PUBLIC_URL",

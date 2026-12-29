@@ -1,0 +1,26 @@
+name: Production images
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: "0.11.16"
+          cache-dependency-glob: apps/backend/uv.lock
+      # Builds the backend and dashboard images, starts compose.production.yaml
+      # with fixtures, and exercises ingestion, retrieval and evaluation runs.
+      # The -models variant is built and tested by the release workflow.
+      - name: Build images and run the production smoke test
+        run: make production-smoke

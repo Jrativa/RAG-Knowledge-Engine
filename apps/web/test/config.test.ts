@@ -31,6 +31,19 @@ describe("parseConfig", () => {
     expect(() => parseConfig({ ...valid, [name]: value })).toThrow(ConfigError);
   });
 
+  it("allows HTTP to the API only on an explicit opt-in", () => {
+    const internal = { ...valid, KE_WEB_API_URL: "http://api:8000" };
+    expect(() => parseConfig(internal)).toThrow(ConfigError);
+    expect(parseConfig({ ...internal, KE_WEB_API_ALLOW_HTTP: "true" }).apiUrl).toBe("http://api:8000");
+    expect(() => parseConfig({ ...internal, KE_WEB_API_ALLOW_HTTP: "yes" })).toThrow(
+      "KE_WEB_API_ALLOW_HTTP must be true or false",
+    );
+    // The public URL and issuer keep their own rules.
+    expect(() =>
+      parseConfig({ ...internal, KE_WEB_API_ALLOW_HTTP: "true", KE_WEB_PUBLIC_URL: "http://dashboard.example.test" }),
+    ).toThrow(ConfigError);
+  });
+
   it("requires every mandatory setting", () => {
     for (const name of Object.keys(valid)) {
       const env: Record<string, string> = { ...valid };

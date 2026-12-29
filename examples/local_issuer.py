@@ -1,4 +1,10 @@
-"""Loopback-only HTTPS issuer and OIDC provider for local development."""
+"""Loopback HTTPS issuer and OIDC provider for local development.
+
+By default it listens on 127.0.0.1 only. --hostname serves it under a
+container name, such as "issuer" on a private Compose network, for smoke
+tests of the production images. It signs in anyone who can reach it, so
+never publish its port.
+"""
 
 import argparse
 import base64
@@ -84,7 +90,7 @@ def write_key(path: Path, key: RSAPrivateKey) -> None:
         )
 
 
-def initialize(directory: Path) -> None:
+def initialize(directory: Path, hostname: str = HOST) -> None:
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     ca_key = generate_private_key(public_exponent=65537, key_size=2048)
     ca_name = x509.Name(
@@ -104,7 +110,10 @@ def initialize(directory: Path) -> None:
         .sign(ca_key, hashes.SHA256())
     )
     server_key = generate_private_key(public_exponent=65537, key_size=2048)
-    server_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, HOST)])
+    server_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
+    names: list[x509.GeneralName] = [x509.IPAddress(IPv4Address(HOST))]
+    if hostname != HOST:
+        names.append(x509.DNSName(hostname))
     server = (
         certificate(server_name, ca_name, server_key.public_key())
         .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
@@ -113,7 +122,7 @@ def initialize(directory: Path) -> None:
             critical=False,
         )
         .add_extension(
-            x509.SubjectAlternativeName([x509.IPAddress(IPv4Address(HOST))]),
+            x509.SubjectAlternativeName(names),
             critical=False,
         )
         .add_extension(
@@ -162,10 +171,11 @@ class LocalOIDC:
         client_id: str,
         redirect_uri: str,
         token_lifetime: int = TOKEN_LIFETIME,
+        hostname: str = HOST,
     ) -> None:
         self.key = _signing_key(directory)
         self.jwks = (directory / "jwks.json").read_bytes()
-        self.issuer = f"https://{HOST}:{port}"
+        self.issuer = f"https://{hostname}:{port}"
         self.client_id = client_id
         self.redirect_uri = redirect_uri
         self.token_lifetime = token_lifetime
@@ -320,7 +330,7 @@ def _sign_in_page(params: dict[str, str], error: str | None = None) -> bytes:
 
 
 def create_server(
-    provider: LocalOIDC, port: int, tls: ssl.SSLContext
+    provider: LocalOIDC, port: int, tls: ssl.SSLContext, bind: str = HOST
 ) -> ThreadingHTTPServer:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -383,25 +393,33 @@ def create_server(
         def log_message(self, _format: str, *_args: object) -> None:
             pass
 
-    server = ThreadingHTTPServer((HOST, port), Handler)
+    server = ThreadingHTTPServer((bind, port), Handler)
     server.socket = tls.wrap_socket(server.socket, server_side=True)
     return server
 
 
-def serve(directory: Path, port: int, client_id: str, redirect_uri: str) -> None:
+def serve(
+    directory: Path,
+    port: int,
+    client_id: str,
+    redirect_uri: str,
+    hostname: str = HOST,
+) -> None:
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     tls.load_cert_chain(directory / "tls.pem", directory / "tls-key.pem")
-    provider = LocalOIDC(directory, port, client_id, redirect_uri)
-    with create_server(provider, port, tls) as server:
+    provider = LocalOIDC(directory, port, client_id, redirect_uri, hostname=hostname)
+    # A container name must accept connections from its network.
+    bind = HOST if hostname == HOST else "0.0.0.0"  # noqa: S104
+    with create_server(provider, port, tls, bind) as server:
         server.serve_forever()
 
 
-def mint(directory: Path, port: int, subject: str) -> str:
+def mint(directory: Path, port: int, subject: str, hostname: str = HOST) -> str:
     key = _signing_key(directory)
     now = int(datetime.now(UTC).timestamp())
     return jwt.encode(
         {
-            "iss": f"https://{HOST}:{port}",
+            "iss": f"https://{hostname}:{port}",
             "aud": AUDIENCE,
             "sub": subject,
             "iat": now,
@@ -422,13 +440,16 @@ def main() -> None:
     parser.add_argument("--subject", default="local-dev-user")
     parser.add_argument("--client-id", default=CLIENT_ID)
     parser.add_argument("--redirect-uri", default=REDIRECT_URI)
+    parser.add_argument("--hostname", default=HOST)
     args = parser.parse_args()
     if args.action == "init":
-        initialize(args.directory)
+        initialize(args.directory, args.hostname)
     elif args.action == "serve":
-        serve(args.directory, args.port, args.client_id, args.redirect_uri)
+        serve(
+            args.directory, args.port, args.client_id, args.redirect_uri, args.hostname
+        )
     else:
-        print(mint(args.directory, args.port, args.subject))
+        print(mint(args.directory, args.port, args.subject, args.hostname))
 
 
 if __name__ == "__main__":

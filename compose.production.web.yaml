@@ -1,0 +1,33 @@
+# The optional dashboard, added to compose.production.yaml:
+#   docker compose -f compose.production.yaml -f compose.production.web.yaml \
+#     --env-file deploy.env up -d --wait
+
+services:
+  web:
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    logging:
+      driver: json-file
+      options: {max-size: 20m, max-file: "5"}
+    image: ${KE_WEB_IMAGE:?Set KE_WEB_IMAGE}
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1000,gid=1000
+    environment:
+      KE_WEB_API_URL: http://api:8000
+      # Tokens cross only the private Compose network to reach the API.
+      KE_WEB_API_ALLOW_HTTP: "true"
+      KE_WEB_PUBLIC_URL: ${KE_WEB_PUBLIC_URL:?Set KE_WEB_PUBLIC_URL}
+      KE_WEB_OIDC_ISSUER: ${KE_WEB_OIDC_ISSUER:?Set KE_WEB_OIDC_ISSUER}
+      KE_WEB_OIDC_CLIENT_ID: ${KE_WEB_OIDC_CLIENT_ID:?Set KE_WEB_OIDC_CLIENT_ID}
+      KE_WEB_OIDC_CLIENT_SECRET: ${KE_WEB_OIDC_CLIENT_SECRET:-}
+      KE_WEB_OIDC_SCOPE: ${KE_WEB_OIDC_SCOPE:-}
+      KE_WEB_OIDC_AUDIENCE: ${KE_WEB_OIDC_AUDIENCE:-}
+      KE_WEB_SESSION_SECRET: ${KE_WEB_SESSION_SECRET:?Set KE_WEB_SESSION_SECRET}
+    ports:
+      - "127.0.0.1:${KE_WEB_HOST_PORT:-3000}:3000"
+    depends_on:
+      api:
+        condition: service_healthy

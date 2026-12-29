@@ -106,6 +106,7 @@ A 401 from the API ends the session in the same way.
 | Variable | Purpose |
 | --- | --- |
 | `KE_WEB_API_URL` | API base URL, reached from the dashboard server. HTTPS unless loopback |
+| `KE_WEB_API_ALLOW_HTTP` | `true` allows plain HTTP to the API on a private network, such as `http://api:8000` in Compose. Access tokens cross that network |
 | `KE_WEB_PUBLIC_URL` | Public origin of the dashboard. The redirect URI is this plus `/auth/callback` |
 | `KE_WEB_OIDC_ISSUER` | HTTPS issuer with discovery at `/.well-known/openid-configuration` |
 | `KE_WEB_OIDC_CLIENT_ID` | Client registered with the issuer |

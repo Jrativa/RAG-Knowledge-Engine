@@ -83,6 +83,19 @@ follows the [versioning policy](docs/api/versioning.md). The typed
 [Python client](clients/python/README.md) wraps ingestion, retrieval,
 generation, evaluations, and provisioning for integrations.
 
+## Production images
+
+The backend image serves the API, migrations, and both workers; the command
+chooses the role. Its `-models` variant adds CPU PyTorch for the pinned local
+models, and the plain variant relies on remote providers. The dashboard has
+its own image. [`compose.production.yaml`](compose.production.yaml) runs them
+on one host with hardened containers; see
+[ADR 0022](docs/adr/0022-production-images.md). Verify a build end to end:
+
+```sh
+make production-smoke
+```
+
 ## Run locally with Docker Compose
 
 Install Docker with Compose v2. From a fresh checkout, copy the environment

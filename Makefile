@@ -1,4 +1,4 @@
-.PHONY: sync check openapi web-check web-e2e integration integration-identity integration-workspaces integration-service-accounts integration-provisioning integration-isolation integration-knowledge-bases integration-ingestion integration-retrieval integration-hnsw integration-operations integration-evaluation-runs integration-evaluation benchmark-retrieval
+.PHONY: sync check openapi web-check web-e2e production-smoke integration integration-identity integration-workspaces integration-service-accounts integration-provisioning integration-isolation integration-knowledge-bases integration-ingestion integration-retrieval integration-hnsw integration-operations integration-evaluation-runs integration-evaluation benchmark-retrieval
 
 sync:
 	cd apps/backend && uv sync --locked
@@ -19,6 +19,9 @@ web-check:
 
 web-e2e: sync
 	bash infra/web/e2e.sh
+
+production-smoke: sync
+	bash infra/production/smoke.sh
 
 openapi: sync
 	cd apps/backend && uv run --locked --no-env-file python -m knowledge_engine.core.openapi ../../docs/api/openapi.json
