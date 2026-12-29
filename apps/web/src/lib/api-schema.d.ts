@@ -1466,7 +1466,7 @@ export interface components {
             scopes: components["schemas"]["ServiceScope"][];
         };
         /** @enum {string} */
-        ServiceScope: "workspace:read" | "members:read" | "knowledge_bases:read" | "retrieval:query" | "documents:read" | "documents:write" | "evaluations:read" | "evaluations:write";
+        ServiceScope: "workspace:read" | "members:read" | "knowledge_bases:read" | "knowledge_bases:write" | "retrieval:query" | "documents:read" | "documents:write" | "evaluations:read" | "evaluations:write";
         /** TransferOwnership */
         TransferOwnership: {
             /**

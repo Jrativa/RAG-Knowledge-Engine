@@ -89,4 +89,40 @@ echo "Exercising the API"
   >"$scratch/token"
 uv run --quiet --locked --no-env-file --project apps/backend \
   python infra/production/smoke.py --api "$api" --token-file "$scratch/token"
+
+echo "Onboarding a SaaS tenant with examples/saas_onboarding.py"
+operator=("${compose[@]}" run --rm --no-deps -T migrate)
+integration="$("${operator[@]}" python -m knowledge_engine.provisioning.operator \
+  register "smoke-saas")"
+"${operator[@]}" sh -c 'python -m knowledge_engine.provisioning.operator issue "$0" \
+  --scope workspaces:provision --scope bootstrap_keys:manage \
+  --expires-in-days 1 --output /tmp/provisioning.key >/dev/null &&
+  cat /tmp/provisioning.key' "$integration" >"$scratch/provisioning.key"
+printf 'Rotate service keys every ninety days.\n' >"$scratch/keys.txt"
+onboard() {
+  uv run --quiet --locked --no-env-file --project clients/python \
+    python examples/saas_onboarding.py --base-url "$api" \
+    --provisioning-credential-file "$scratch/provisioning.key" \
+    --tenant acme --tenant-name "Acme" --query-key-file "$scratch/acme.key" \
+    --embedding-model stub-embedder --embedding-revision e2e \
+    --embedding-dimensions 8 --question "rotate keys" "$scratch/keys.txt"
+}
+onboard >"$scratch/onboarding.log"
+grep -q '^1\. keys.txt$' "$scratch/onboarding.log" ||
+  { cat "$scratch/onboarding.log" >&2; echo "Onboarding did not retrieve" >&2; exit 1; }
+[[ "$(stat -c %a "$scratch/acme.key" 2>/dev/null || stat -f %Lp "$scratch/acme.key")" == 600 ]] ||
+  { echo "The query key file is readable by others" >&2; exit 1; }
+# Provisioning and uploads are idempotent, so onboarding can be repeated.
+onboard >"$scratch/onboarding.log"
+workspace="$(sed -n 's/^workspace \([0-9a-f-]*\),.*/\1/p' "$scratch/onboarding.log")"
+status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+  --header "Authorization: Bearer $(cat "$scratch/acme.key")" \
+  --header 'Content-Type: application/json' \
+  --data '{"name": "Denied", "indexing_config": {"embedding_model_id": "stub-embedder",
+    "embedding_model_revision": "e2e", "embedding_dimensions": 8,
+    "chunk_size": 200, "chunk_overlap": 20, "chunk_unit": "characters"}}' \
+  "$api/v1/workspaces/$workspace/knowledge-bases")"
+[[ "$status" == 403 ]] ||
+  { echo "The query key could create a knowledge base ($status)" >&2; exit 1; }
+
 echo "Production smoke test passed"

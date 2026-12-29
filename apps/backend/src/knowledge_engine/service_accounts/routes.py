@@ -37,11 +37,11 @@ def _distinct_scopes(scopes: list[ServiceScope]) -> list[ServiceScope]:
 
 
 type AllowedScopes = Annotated[
-    list[ServiceScope], Field(max_length=8), AfterValidator(_distinct_scopes)
+    list[ServiceScope], Field(max_length=9), AfterValidator(_distinct_scopes)
 ]
 type KeyScopes = Annotated[
     list[ServiceScope],
-    Field(min_length=1, max_length=8),
+    Field(min_length=1, max_length=9),
     AfterValidator(_distinct_scopes),
 ]
 type Description = Annotated[

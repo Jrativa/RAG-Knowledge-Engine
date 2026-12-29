@@ -5,6 +5,11 @@ multi-tenant knowledge and retrieval-augmented generation applications. It is
 designed for direct integration with SaaS applications and AI agents through a
 REST API and for use with an optional administrative dashboard.
 
+Start with the [quickstart](docs/quickstart.md): a local deployment, a
+tenant onboarded by a SaaS backend with service keys, and a first
+retrieval, in about ten minutes. The [deployment guide](docs/deployment.md)
+covers TLS, identity, storage, backups, upgrades, and secret rotation.
+
 Phase 0 provides the FastAPI backend, PostgreSQL with pgvector, migrations,
 separate database roles, and operational checks. See [ROADMAP.md](ROADMAP.md)
 for the plans for identity, knowledge bases, ingestion, retrieval, and other
@@ -59,14 +64,16 @@ generation separately, and export stored reports as JSON.
 See the [evaluation API walkthrough](docs/api/evaluations.md).
 
 Service keys can read knowledge bases and run retrieval and generation
-with the `knowledge_bases:read` and `retrieval:query` scopes, and ingest
+with the `knowledge_bases:read` and `retrieval:query` scopes, create and
+configure knowledge bases with `knowledge_bases:write`, and ingest
 documents with `documents:read` and `documents:write`, and run evaluations
 with `evaluations:read` and `evaluations:write`, so SaaS backends, CI
 pipelines, and agents do not need a human token. See the
-[service accounts API](docs/api/service-accounts.md) and
-[ADR 0012](docs/adr/0012-service-retrieval-scopes.md) and
-[ADR 0013](docs/adr/0013-service-document-scopes.md), and
-[ADR 0014](docs/adr/0014-service-evaluation-scopes.md).
+[service accounts API](docs/api/service-accounts.md),
+[ADR 0012](docs/adr/0012-service-retrieval-scopes.md),
+[ADR 0013](docs/adr/0013-service-document-scopes.md),
+[ADR 0014](docs/adr/0014-service-evaluation-scopes.md), and
+[ADR 0023](docs/adr/0023-service-knowledge-base-scope.md).
 
 Phase 7 starts the optional [web dashboard](docs/architecture/web-dashboard.md)
 with OIDC sign-in, workspaces, members, knowledge bases, document uploads,
@@ -89,8 +96,10 @@ The backend image serves the API, migrations, and both workers; the command
 chooses the role. Its `-models` variant adds CPU PyTorch for the pinned local
 models, and the plain variant relies on remote providers. The dashboard has
 its own image. [`compose.production.yaml`](compose.production.yaml) runs them
-on one host with hardened containers; see
-[ADR 0022](docs/adr/0022-production-images.md). Verify a build end to end:
+on one host with hardened containers; see the
+[deployment guide](docs/deployment.md) and
+[ADR 0022](docs/adr/0022-production-images.md). Verify a build end to end,
+including the [SaaS onboarding example](examples/saas_onboarding.py):
 
 ```sh
 make production-smoke

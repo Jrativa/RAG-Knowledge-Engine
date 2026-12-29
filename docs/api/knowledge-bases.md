@@ -3,7 +3,10 @@
 Use a human access token in the Bearer header. Every operation selects a
 workspace from the URL and uses the caller’s current membership. A service
 key with the `knowledge_bases:read` scope can use the read operations on
-its own workspace.
+its own workspace. Adding `knowledge_bases:write` lets it create knowledge
+bases and change their metadata, retrieval settings, and indexing profile,
+so an integration can onboard a tenant without a person. Only humans with
+the delete permission can delete a knowledge base.
  
 | Action | Owner | Admin | Editor | Viewer |
 | --- | --- | --- | --- | --- |

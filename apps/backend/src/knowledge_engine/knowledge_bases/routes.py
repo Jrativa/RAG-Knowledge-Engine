@@ -155,7 +155,7 @@ def create_knowledge_base_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> KnowledgeBase:
         return repository.create(
-            human_actor_id(principal, workspace_id),
+            workspace_actor(principal, workspace_id),
             workspace_id,
             request.name,
             request.description,
@@ -207,7 +207,7 @@ def create_knowledge_base_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> KnowledgeBase:
         return repository.update(
-            human_actor_id(principal, workspace_id),
+            workspace_actor(principal, workspace_id),
             workspace_id,
             kb_id,
             name=request.name,
@@ -245,7 +245,7 @@ def create_knowledge_base_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> RetrievalConfig:
         return repository.replace_retrieval(
-            human_actor_id(principal, workspace_id),
+            workspace_actor(principal, workspace_id),
             workspace_id,
             kb_id,
             request.top_k,
@@ -282,7 +282,7 @@ def create_knowledge_base_router(
         principal: Annotated[Principal, Depends(authenticate)],
     ) -> IndexingProfile:
         return repository.publish(
-            human_actor_id(principal, workspace_id),
+            workspace_actor(principal, workspace_id),
             workspace_id,
             kb_id,
             request.expected_version,

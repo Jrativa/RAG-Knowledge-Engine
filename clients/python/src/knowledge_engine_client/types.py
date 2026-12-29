@@ -10,6 +10,7 @@ ServiceScope = Literal[
     "workspace:read",
     "members:read",
     "knowledge_bases:read",
+    "knowledge_bases:write",
     "retrieval:query",
     "documents:read",
     "documents:write",

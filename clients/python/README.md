@@ -99,7 +99,11 @@ with ProvisioningClient(
     store_secret(issued["api_key"])  # Returned only once.
 ```
 
-See the [provisioning API](../../docs/api/provisioning.md).
+See the [provisioning API](../../docs/api/provisioning.md), and
+[`examples/saas_onboarding.py`](../../examples/saas_onboarding.py) for a
+complete tenant onboarding: a short-lived key with `knowledge_bases:write`
+and `documents:write` creates the knowledge base and ingests documents, and
+a query-only key serves the backend's requests.
 
 ## Behavior
 

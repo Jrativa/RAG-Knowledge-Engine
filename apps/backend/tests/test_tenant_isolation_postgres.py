@@ -442,6 +442,7 @@ _SCOPE_FUNCTIONS = {
     *_INGESTION_RUNTIME_FUNCTIONS,
     "create_knowledge_base",
     "publish_indexing_profile",
+    "knowledge_base_write_allows",
     "resolve_human_user",
     "workspace_role",
     "workspace_write_role",

@@ -119,6 +119,10 @@ def _mutate_profile(
         raise
 
 
+def _require_service_write(conn: Connection, workspace: UUID) -> None:
+    require_service_scope(conn, workspace, Permission.KNOWLEDGE_BASES_WRITE)
+
+
 def _require_read(conn: Connection, actor: WorkspaceActor, workspace: UUID) -> None:
     if isinstance(actor, ServicePrincipal):
         if actor.workspace_id != workspace:
@@ -144,18 +148,19 @@ class KnowledgeBases:
     ) -> Iterator[tuple[Connection, KnowledgeBase]]:
         with workspace_transaction(self.engine, actor, workspace) as conn:
             _require_read(conn, actor, workspace)
-            if isinstance(actor, ServicePrincipal) and (
-                permission != Permission.KNOWLEDGE_BASES_READ
-            ):
+            service = isinstance(actor, ServicePrincipal)
+            if service and permission == Permission.KNOWLEDGE_BASES_DELETE:
                 raise WorkspaceForbidden("Insufficient workspace permissions")
+            if service and permission == Permission.KNOWLEDGE_BASES_UPDATE:
+                _require_service_write(conn, workspace)
             kb = _get_kb(conn, workspace, kb_id)
-            if permission != Permission.KNOWLEDGE_BASES_READ:
+            if not service and permission != Permission.KNOWLEDGE_BASES_READ:
                 require_workspace_action(conn, workspace, permission, write=True)
             yield conn, kb
 
     def create(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         name: str,
         description: str | None,
@@ -163,9 +168,13 @@ class KnowledgeBases:
         retrieval: RetrievalConfig,
     ) -> KnowledgeBase:
         with workspace_transaction(self.engine, actor, workspace) as conn:
-            require_workspace_action(
-                conn, workspace, Permission.KNOWLEDGE_BASES_CREATE, write=True
-            )
+            if isinstance(actor, ServicePrincipal):
+                _require_read(conn, actor, workspace)
+                _require_service_write(conn, workspace)
+            else:
+                require_workspace_action(
+                    conn, workspace, Permission.KNOWLEDGE_BASES_CREATE, write=True
+                )
             kb_id = _mutate_profile(
                 conn,
                 text(
@@ -227,7 +236,7 @@ class KnowledgeBases:
 
     def update(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb_id: UUID,
         *,
@@ -300,7 +309,7 @@ class KnowledgeBases:
 
     def replace_retrieval(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb_id: UUID,
         top_k: int,
@@ -349,7 +358,7 @@ class KnowledgeBases:
 
     def publish(
         self,
-        actor: UUID,
+        actor: WorkspaceActor,
         workspace: UUID,
         kb_id: UUID,
         expected_version: int,

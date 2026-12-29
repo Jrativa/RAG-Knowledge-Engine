@@ -14,6 +14,10 @@ class Permission(StrEnum):
     KNOWLEDGE_BASES_CREATE = "knowledge_bases:create"
     KNOWLEDGE_BASES_UPDATE = "knowledge_bases:update"
     KNOWLEDGE_BASES_DELETE = "knowledge_bases:delete"
+    # Create and configure, never delete. Editors and above hold it so that
+    # admins can delegate it to service keys; human routes check the finer
+    # create and update permissions.
+    KNOWLEDGE_BASES_WRITE = "knowledge_bases:write"
     RETRIEVAL_QUERY = "retrieval:query"
     DOCUMENTS_READ = "documents:read"
     DOCUMENTS_WRITE = "documents:write"
@@ -34,6 +38,7 @@ _READ_PERMISSIONS = frozenset(
 _EDITOR_PERMISSIONS = _READ_PERMISSIONS | {
     Permission.KNOWLEDGE_BASES_CREATE,
     Permission.KNOWLEDGE_BASES_UPDATE,
+    Permission.KNOWLEDGE_BASES_WRITE,
     Permission.DOCUMENTS_WRITE,
     Permission.EVALUATIONS_WRITE,
 }

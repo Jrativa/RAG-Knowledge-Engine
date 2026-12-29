@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from jwt import PyJWK
 from psycopg.errors import ForeignKeyViolation, InsufficientPrivilege
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import IntegrityError, ProgrammingError
+from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 from test_identity import AUDIENCE, ISSUER, JWKS_URL, mint
 from test_identity import key_pair as key_pair
 from test_workspaces_postgres import add_human
@@ -24,6 +24,7 @@ from knowledge_engine.knowledge_bases.repository import KnowledgeBases
 from knowledge_engine.main import create_app
 from knowledge_engine.provisioning.operator import issue, register
 from knowledge_engine.service_accounts.credentials import resolve_service
+from knowledge_engine.service_accounts.models import ServiceScope
 from knowledge_engine.service_accounts.repository import ServiceAccounts
 from knowledge_engine.workspaces.models import WorkspaceRole
 from knowledge_engine.workspaces.repository import Workspaces, workspace_transaction
@@ -216,6 +217,155 @@ def test_cross_tenant_and_machine_requests_do_not_disclose_knowledge_bases(
     issue(database.owner, integration, ["workspaces:provision"], 1, credential_file)
     provisioning = _bearer(credential_file.read_text(encoding="ascii").strip())
     assert api.get(own, headers=provisioning).status_code == 401
+
+
+def test_service_keys_with_write_scope_configure_but_never_delete(
+    database: DisposableDatabase,
+    api: TestClient,
+    key_pair: tuple[RSAPrivateKey, PyJWK],
+) -> None:
+    first, second = _scope(database), _scope(database)
+    foreign = _create(api, second, _human(key_pair[0], second.owner_subject))
+    foreign_id = foreign.rsplit("/", 1)[1]
+    before = api.get(foreign, headers=_human(key_pair[0], second.owner_subject))
+    services = ServiceAccounts(database.runtime)
+    account = services.create(
+        first.owner_id,
+        first.workspace_id,
+        "Tenant onboarding",
+        None,
+        ["knowledge_bases:read", "knowledge_bases:write"],
+    )
+
+    def key(*scopes: ServiceScope) -> tuple[UUID, dict[str, str]]:
+        issued = services.issue(
+            first.owner_id, first.workspace_id, account.id, list(scopes), 1
+        )
+        return issued.key.id, _bearer(issued.api_key)
+
+    writer_id, writer = key("knowledge_bases:read", "knowledge_bases:write")
+    _, reader = key("knowledge_bases:read")
+    write_only_id, write_only = key("knowledge_bases:write")
+
+    created = api.post(first.url, headers=writer, json=_INITIAL)
+    assert created.status_code == 201, created.text
+    own = f"{first.url}/{created.json()['id']}"
+    assert (
+        api.patch(own, headers=writer, json={"name": "Renamed"}).json()["name"]
+        == "Renamed"
+    )
+    retrieval = api.put(
+        f"{own}/retrieval-config",
+        headers=writer,
+        json={"top_k": 7, "strategy": "hybrid"},
+    )
+    assert retrieval.status_code == 200, retrieval.text
+    assert retrieval.json()["top_k"] == 7
+    published = api.put(
+        f"{own}/indexing-config",
+        headers=writer,
+        json={**_INDEX, "chunk_size": 512, "expected_version": 1},
+    )
+    assert published.status_code == 200, published.text
+    assert published.json()["version"] == 2
+    assert api.delete(own, headers=writer).status_code == 403
+
+    for denied in (reader, write_only):
+        assert api.post(first.url, headers=denied, json=_INITIAL).status_code == 403
+    assert api.patch(own, headers=reader, json={"name": "No"}).status_code == 403
+    assert (
+        api.put(f"{own}/retrieval-config", headers=reader, json={"top_k": 1})
+    ).status_code == 403
+    assert (
+        api.put(
+            f"{own}/indexing-config",
+            headers=reader,
+            json={**_INDEX, "expected_version": 2},
+        )
+    ).status_code == 403
+    assert api.get(own, headers=reader).json()["name"] == "Renamed"
+
+    # Another tenant's workspace and knowledge bases stay invisible.
+    assert api.post(second.url, headers=writer, json=_INITIAL).status_code == 404
+    for path in (foreign, f"{first.url}/{foreign_id}"):
+        assert api.patch(path, headers=writer, json={"name": "X"}).status_code == 404
+        assert (
+            api.put(f"{path}/retrieval-config", headers=writer, json={"top_k": 1})
+        ).status_code == 404
+        assert (
+            api.put(
+                f"{path}/indexing-config",
+                headers=writer,
+                json={**_INDEX, "expected_version": 1},
+            )
+        ).status_code == 404
+    after = api.get(foreign, headers=_human(key_pair[0], second.owner_subject))
+    assert after.json() == before.json()
+
+    # PostgreSQL denies the same writes when the application check is bypassed.
+    reader_principal = resolve_service(database.runtime, reader["Authorization"][7:])
+    assert reader_principal is not None
+    with pytest.raises(DBAPIError, match="Forbidden"):
+        with workspace_transaction(
+            database.runtime, reader_principal, first.workspace_id
+        ) as conn:
+            conn.execute(
+                text(
+                    "SELECT knowledge_engine.create_knowledge_base(:workspace, "
+                    "'Bypass', NULL, 10, 'm', 'r', 8, 100, 10, 'characters')"
+                ),
+                {"workspace": first.workspace_id},
+            )
+    with workspace_transaction(
+        database.runtime, reader_principal, first.workspace_id
+    ) as conn:
+        renamed = conn.execute(
+            text(
+                "UPDATE knowledge_engine.knowledge_bases SET name = 'Bypass' "
+                "WHERE workspace_id = :workspace"
+            ),
+            {"workspace": first.workspace_id},
+        )
+        assert renamed.rowcount == 0
+    writer_principal = resolve_service(database.runtime, writer["Authorization"][7:])
+    assert writer_principal is not None
+    with workspace_transaction(
+        database.runtime, writer_principal, first.workspace_id
+    ) as conn:
+        foreign_rename = conn.execute(
+            text(
+                "UPDATE knowledge_engine.knowledge_bases SET name = 'Bypass' "
+                "WHERE workspace_id = :workspace"
+            ),
+            {"workspace": second.workspace_id},
+        )
+        assert foreign_rename.rowcount == 0
+        with pytest.raises(DBAPIError, match="Forbidden"):
+            conn.execute(
+                text(
+                    "SELECT knowledge_engine.create_knowledge_base(:workspace, "
+                    "'Bypass', NULL, 10, 'm', 'r', 8, 100, 10, 'characters')"
+                ),
+                {"workspace": second.workspace_id},
+            )
+
+    services.revoke(first.owner_id, first.workspace_id, account.id, writer_id)
+    assert api.post(first.url, headers=writer, json=_INITIAL).status_code == 401
+
+    from test_service_accounts_postgres import _downgrade
+
+    with pytest.raises(ProgrammingError, match="Remove knowledge_bases:write"):
+        _downgrade(database, "0017")
+    services.revoke(first.owner_id, first.workspace_id, account.id, write_only_id)
+    services.update(
+        first.owner_id,
+        first.workspace_id,
+        account.id,
+        status=None,
+        allowed_scopes=["knowledge_bases:read"],
+    )
+    _downgrade(database, "0017")
+    database.upgrade("head")
 
 
 def test_separate_configuration_validation_history_and_deletion(

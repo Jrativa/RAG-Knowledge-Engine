@@ -6327,7 +6327,7 @@
           "$ref": "#/components/schemas/ServiceScope"
         },
         "type": "array",
-        "maxItems": 8
+        "maxItems": 9
       },
       "AuthError": {
         "properties": {
@@ -7375,7 +7375,7 @@
           "$ref": "#/components/schemas/ServiceScope"
         },
         "type": "array",
-        "maxItems": 8,
+        "maxItems": 9,
         "minItems": 1
       },
       "KnowledgeBase": {
@@ -8605,6 +8605,7 @@
           "workspace:read",
           "members:read",
           "knowledge_bases:read",
+          "knowledge_bases:write",
           "retrieval:query",
           "documents:read",
           "documents:write",

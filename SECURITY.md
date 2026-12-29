@@ -66,6 +66,9 @@ knowledge base. A key with these scopes can read indexed document text, and
 trusted integrations and keep their lifetime short. A key with
 `documents:write` can upload, reindex, and delete sources, which consumes
 storage and worker capacity, so grant it only to ingestion integrations.
+`knowledge_bases:write` can create knowledge bases and publish indexing
+profiles that make existing documents stale until they are reindexed, so
+grant it to onboarding integrations; it cannot delete knowledge bases.
 `evaluations:write` runs synchronous evaluations that hold an API process
 slot and queues evaluation runs that occupy the evaluation worker, and both
 call providers, so grant it only to trusted CI or quality tooling. The
@@ -88,3 +91,9 @@ limits as capacity protection, not as an access control. `/metrics` is off
 unless `KE_METRICS_TOKEN` is set; its labels carry route templates, never
 tenant or credential values. Restrict it to the monitoring network anyway.
 See [rate limits and metrics](docs/architecture/operations.md).
+
+For production, follow the [deployment guide](docs/deployment.md): TLS at a
+reverse proxy, private database and Redis, least-privilege storage keys,
+encrypted backups that include every tenant's document text, and a
+rotation procedure for each secret. The production containers run as a
+non-root user with read-only filesystems and no capabilities.

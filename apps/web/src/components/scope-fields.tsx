@@ -4,6 +4,7 @@ const DESCRIPTIONS: Record<ServiceScope, string> = {
   "workspace:read": "Read the workspace",
   "members:read": "Read the member roster",
   "knowledge_bases:read": "Read knowledge bases and their settings",
+  "knowledge_bases:write": "Create knowledge bases and change their settings",
   "retrieval:query": "Retrieve and generate answers",
   "documents:read": "Read documents and ingestion jobs",
   "documents:write": "Upload, reindex, and delete documents",
